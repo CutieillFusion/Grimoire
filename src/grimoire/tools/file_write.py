@@ -1,0 +1,40 @@
+"""FileWrite tool — create or overwrite files."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+from grimoire.core.tool import Tool, ToolResult, ToolUseContext
+from grimoire.tools._path import resolve_file_path
+
+
+class FileWriteInput(BaseModel):
+    file_path: str = Field(description="The absolute path to the file to write")
+    content: str = Field(description="The content to write to the file")
+
+
+class FileWriteTool(Tool):
+    name = "Write"
+    description = (
+        "Writes content to a file, creating it if it doesn't exist or overwriting if it does. "
+        "The file_path must be an absolute path. Parent directories are created automatically."
+    )
+    input_schema = FileWriteInput
+
+    async def call(self, tool_input: FileWriteInput, context: ToolUseContext) -> ToolResult:
+        file_path = resolve_file_path(tool_input.file_path, context.cwd)
+
+        try:
+            # Create parent directories if needed
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_text(tool_input.content)
+
+            size = len(tool_input.content)
+            lines = tool_input.content.count("\n") + 1
+            return ToolResult(
+                content=f"Successfully wrote {size} bytes ({lines} lines) to {file_path}"
+            )
+        except PermissionError:
+            return ToolResult(content=f"Permission denied: {file_path}", is_error=True)
+        except Exception as e:
+            return ToolResult(content=f"Error writing file: {e}", is_error=True)
