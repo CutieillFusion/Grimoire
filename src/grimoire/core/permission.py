@@ -24,6 +24,7 @@ async def check_tool_permission(
     context: ToolUseContext,
     mode: PermissionMode = PermissionMode.DEFAULT,
     always_allow: set[str] | None = None,
+    warning: str | None = None,
 ) -> PermissionResult:
     """Check if a tool use should be allowed."""
     # Read-only tools are always allowed
@@ -62,7 +63,7 @@ async def check_tool_permission(
 
     # Default mode: ask the user via the callback
     if context.permission_callback:
-        return await context.permission_callback(tool, tool_input)
+        return await context.permission_callback(tool, tool_input, warning=warning)
 
     # No callback — deny by default for write operations (fail-closed)
     return PermissionResult(

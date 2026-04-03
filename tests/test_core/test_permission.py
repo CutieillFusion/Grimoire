@@ -63,7 +63,7 @@ async def test_plan_mode_blocks_writes(ctx):
 async def test_default_mode_calls_callback(ctx):
     called = False
 
-    async def callback(tool, inp):
+    async def callback(tool, inp, warning=None):
         nonlocal called
         called = True
         return PermissionResult(allowed=True)

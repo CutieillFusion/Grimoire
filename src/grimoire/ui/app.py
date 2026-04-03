@@ -1040,13 +1040,13 @@ class GrimoireApp(App):
         """Refresh the status bar with current model and mode."""
         mode = self.permission_mode.value
         color = MODE_COLORS.get(mode, "rgb(136,136,136)")
-        self.query_one("#status-bar", Static).update(
-            f" [{color}]{mode}[/] [dim]shift+tab[/]"
-        )
+        self.query_one("#status-bar", Static).update(f" [{color}]{mode}[/] [dim]shift+tab[/]")
 
     # ── Permission callback ───────────────────────────────────────────────
 
-    async def _permission_callback(self, tool: Any, tool_input: Any) -> Any:
+    async def _permission_callback(
+        self, tool: Any, tool_input: Any, warning: str | None = None
+    ) -> Any:
         """Prompt the user — swap input box for permission selector."""
         import asyncio as _aio
 
@@ -1069,6 +1069,10 @@ class GrimoireApp(App):
         if detail:
             chat.write(chat._text(""))
             chat.write(chat._text(f"  [dim]{detail}[/]", markup=True))
+
+        # Show destructive command warning if present
+        if warning:
+            chat.write(chat._text(f"  [rgb(255,180,50)]{warning}[/]", markup=True))
 
         # Hide the input, show the permission prompt in its place
         input_widget = self.query_one("#input", PromptInput)

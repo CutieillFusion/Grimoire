@@ -279,6 +279,7 @@ async def _execute_tool(
             validated_input,
             params.context,
             mode=mode,
+            warning=perm.warning,
         )
         if not mode_perm.allowed:
             return ToolResult(

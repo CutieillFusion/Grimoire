@@ -20,6 +20,7 @@ class PermissionResult(BaseModel):
 
     allowed: bool = True
     reason: str | None = None
+    warning: str | None = None  # Informational warning for the UI (e.g., destructive command)
 
 
 class Tool(ABC):
