@@ -6,6 +6,7 @@ import asyncio
 
 from pydantic import BaseModel, Field
 
+from grimoire.constants.limits import MAX_TOOL_RESULT_CHARS
 from grimoire.core.tool import Tool, ToolResult, ToolUseContext
 
 
@@ -19,10 +20,6 @@ class BashInput(BaseModel):
         default=None,
         description="A short description of what this command does",
     )
-
-
-# Max output size to prevent huge results blowing up context
-MAX_OUTPUT_CHARS = 100_000
 
 # Commands that are safe to run in read-only / plan mode (allowlist)
 READONLY_COMMANDS = {
@@ -206,17 +203,17 @@ class BashTool(Tool):
             parts = []
             if stdout_str.strip():
                 output = stdout_str
-                if len(output) > MAX_OUTPUT_CHARS:
+                if len(output) > MAX_TOOL_RESULT_CHARS:
                     output = (
-                        output[:MAX_OUTPUT_CHARS]
+                        output[:MAX_TOOL_RESULT_CHARS]
                         + f"\n... (truncated, {len(stdout_str)} total chars)"
                     )
                 parts.append(output)
 
             if stderr_str.strip():
                 stderr_output = stderr_str
-                if len(stderr_output) > MAX_OUTPUT_CHARS:
-                    stderr_output = stderr_output[:MAX_OUTPUT_CHARS] + "\n... (truncated)"
+                if len(stderr_output) > MAX_TOOL_RESULT_CHARS:
+                    stderr_output = stderr_output[:MAX_TOOL_RESULT_CHARS] + "\n... (truncated)"
                 parts.append(f"stderr:\n{stderr_output}")
 
             if proc.returncode != 0:

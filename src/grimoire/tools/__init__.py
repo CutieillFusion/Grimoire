@@ -5,6 +5,7 @@ from grimoire.core.tool import ToolRegistry
 
 def create_tool_registry() -> ToolRegistry:
     """Create and populate the tool registry with all available tools."""
+    from grimoire.tools.ask_user import AskUserTool
     from grimoire.tools.bash import BashTool
     from grimoire.tools.file_edit import FileEditTool
     from grimoire.tools.file_read import FileReadTool
@@ -19,5 +20,6 @@ def create_tool_registry() -> ToolRegistry:
     registry.register(BashTool())
     registry.register(GlobTool())
     registry.register(GrepTool())
+    registry.register(AskUserTool())
 
     return registry

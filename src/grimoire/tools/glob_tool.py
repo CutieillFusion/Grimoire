@@ -8,7 +8,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from grimoire.core.tool import Tool, ToolResult, ToolUseContext
-from grimoire.tools._path import resolve_file_path
+from grimoire.tools._path import resolve_file_path, should_ignore_path
 
 MAX_RESULTS = 100
 
@@ -47,12 +47,7 @@ class GlobTool(Tool):
             matches = []
             for p in search_dir.glob(tool_input.pattern):
                 if p.is_file():
-                    # Skip common ignore patterns
-                    parts = p.parts
-                    if any(
-                        part in (".git", "node_modules", "__pycache__", ".venv", "venv", ".tox")
-                        for part in parts
-                    ):
+                    if should_ignore_path(p):
                         continue
                     matches.append(p)
 

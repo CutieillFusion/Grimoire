@@ -8,6 +8,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+# Directories to ignore when globbing/grepping
+IGNORE_DIRS = frozenset((".git", "node_modules", "__pycache__", ".venv", "venv", ".tox"))
+
+
+def should_ignore_path(path: Path) -> bool:
+    """Check if any component of path is in the ignore list."""
+    return any(part in IGNORE_DIRS for part in path.parts)
+
 
 def _safe_exists(p: Path) -> bool:
     """Check if a path exists, returning False on PermissionError."""

@@ -9,10 +9,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from grimoire.constants.limits import MAX_TOOL_RESULT_CHARS
 from grimoire.core.tool import Tool, ToolResult, ToolUseContext
-from grimoire.tools._path import resolve_file_path
-
-MAX_OUTPUT_CHARS = 100_000
+from grimoire.tools._path import IGNORE_DIRS, resolve_file_path, should_ignore_path
 
 
 class GrepInput(BaseModel):
@@ -66,18 +65,8 @@ class GrepTool(Tool):
             cmd.extend(["--glob", tool_input.glob])
 
         # Ignore common directories
-        cmd.extend(
-            [
-                "--glob",
-                "!.git",
-                "--glob",
-                "!node_modules",
-                "--glob",
-                "!__pycache__",
-                "--glob",
-                "!.venv",
-            ]
-        )
+        for d in IGNORE_DIRS:
+            cmd.extend(["--glob", f"!{d}"])
 
         cmd.append(tool_input.pattern)
         cmd.append(search_path)
@@ -99,8 +88,8 @@ class GrepTool(Tool):
                 err = stderr.decode("utf-8", errors="replace").strip()
                 return ToolResult(content=f"rg error: {err}", is_error=True)
 
-            if len(output) > MAX_OUTPUT_CHARS:
-                output = output[:MAX_OUTPUT_CHARS] + "\n... (truncated)"
+            if len(output) > MAX_TOOL_RESULT_CHARS:
+                output = output[:MAX_TOOL_RESULT_CHARS] + "\n... (truncated)"
 
             # Make paths relative
             lines = output.split("\n")
@@ -136,7 +125,7 @@ class GrepTool(Tool):
                 f
                 for f in search_root.glob(glob_pattern)
                 if f.is_file()
-                and not any(p in f.parts for p in (".git", "node_modules", "__pycache__", ".venv"))
+                and not should_ignore_path(f)
             ]
 
         matches = []

@@ -78,12 +78,14 @@ class ToolUseContext:
         permission_callback: Any | None = None,
         permission_mode: Any | None = None,
         session_id: str | None = None,
+        ask_user_callback: Any | None = None,
     ):
         self.cwd = cwd
         self.debug = debug
         self.permission_callback = permission_callback
         self.permission_mode = permission_mode
         self.session_id = session_id
+        self.ask_user_callback = ask_user_callback
 
 
 class ToolRegistry:

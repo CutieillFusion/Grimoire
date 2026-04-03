@@ -6,10 +6,12 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from rich.markdown import Markdown
+from rich.padding import Padding
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.containers import Vertical
 from textual.geometry import Size
 from textual.message import Message as TextualMessage
 from textual.widgets import Input, OptionList, RichLog, Static
@@ -30,6 +32,18 @@ if TYPE_CHECKING:
 PROMPT_SYMBOL = "❯"
 ASSISTANT_DOT = "●"
 RESPONSE_GUTTER = "⎿"
+
+# Permission mode display config
+MODE_DESCRIPTIONS = {
+    "default": "ask before write operations",
+    "plan": "read-only, plan file only",
+    "auto": "all operations allowed",
+}
+MODE_COLORS = {
+    "default": "rgb(136,136,136)",
+    "plan": "rgb(100,180,255)",
+    "auto": "rgb(78,186,101)",
+}
 
 
 # ── Chat Display ──────────────────────────────────────────────────────────────
@@ -79,8 +93,14 @@ class ChatDisplay(RichLog):
             del self.lines[self._stream_marker :]
             self._line_cache.clear()
             self.virtual_size = Size(self.virtual_size.width, len(self.lines))
-        # Prepend ● to the first line
-        self.write(Markdown(f"**{ASSISTANT_DOT}** {text.strip()}"))
+        # Prepend ● to the first line, indent continuation lines to align
+        stripped = text.strip()
+        lines = stripped.split("\n", 1)
+        first_line = lines[0]
+        rest = lines[1] if len(lines) > 1 else ""
+        self.write(Markdown(f"**{ASSISTANT_DOT}** {first_line}"))
+        if rest:
+            self.write(Padding(Markdown(rest), (0, 0, 0, 2)))
 
     def end_stream(self) -> None:
         """Finalize streaming — content is already in place."""
@@ -112,13 +132,13 @@ class ChatDisplay(RichLog):
 
     def assistant_text(self, text: str) -> None:
         self.write(Text(""))
-        # Prefix the first line with ● so dot and text appear on the same line
+        # Prefix the first line with ● and indent continuation lines to align
         lines = text.split("\n", 1)
         first_line = lines[0] if lines else ""
         rest = lines[1] if len(lines) > 1 else ""
         self.write(Markdown(f"**{ASSISTANT_DOT}** {first_line}"))
         if rest:
-            self.write(Markdown(rest))
+            self.write(Padding(Markdown(rest), (0, 0, 0, 2)))
 
     def tool_summary(
         self,
@@ -127,71 +147,92 @@ class ChatDisplay(RichLog):
         result_content: str,
         is_error: bool = False,
     ) -> None:
-        """Render a smart one-line tool summary, Claude Code style."""
+        """Render a tool summary, Claude Code style."""
         status_color = "rgb(255,107,128)" if is_error else "rgb(78,186,101)"
-        status_icon = "●"
+        dot = "●"
         inp = tool_input or {}
         result_lines = result_content.strip().split("\n") if result_content else []
+        max_preview = 4
 
         match tool_name:
+            case "Bash":
+                cmd = inp.get("command", "")
+                if len(cmd) > 80:
+                    cmd = cmd[:77] + "..."
+                self.write(Text.from_markup(f"  [{status_color}]{dot}[/] [bold]Bash[/bold]({cmd})"))
+                if is_error and result_content.strip() or result_content.strip():
+                    self.write(
+                        Text.from_markup(f"  [dim]{RESPONSE_GUTTER}  {result_lines[0][:120]}[/dim]")
+                    )
+                    for line in result_lines[1:max_preview]:
+                        display = line[:120] + "..." if len(line) > 120 else line
+                        self.write(Text.from_markup(f"     [dim]{display}[/dim]"))
+                    remaining = len(result_lines) - max_preview
+                    if remaining > 0:
+                        self.write(Text.from_markup(f"     [dim]… +{remaining} lines[/dim]"))
+
             case "Read":
                 path = inp.get("file_path", "file")
-                # Shorten to filename
                 short = path.rsplit("/", 1)[-1] if "/" in path else path
                 n = len(result_lines)
-                summary = f"Read {short} ({n} lines)"
+                self.write(
+                    Text.from_markup(
+                        f"  [{status_color}]{dot}[/] [bold]Read[/bold]({short}) [dim]{n} lines[/dim]"
+                    )
+                )
 
             case "Write":
                 path = inp.get("file_path", "file")
                 short = path.rsplit("/", 1)[-1] if "/" in path else path
                 content = inp.get("content", "")
                 n = content.count("\n") + 1
-                summary = f"Wrote to {short} ({n} lines)"
+                self.write(
+                    Text.from_markup(
+                        f"  [{status_color}]{dot}[/] [bold]Write[/bold]({short}) [dim]{n} lines[/dim]"
+                    )
+                )
 
             case "Edit":
                 path = inp.get("file_path", "file")
                 short = path.rsplit("/", 1)[-1] if "/" in path else path
-                summary = f"Update({short})"
-                # Add result detail if available
+                self.write(
+                    Text.from_markup(f"  [{status_color}]{dot}[/] [bold]Update[/bold]({short})")
+                )
                 if result_content and not is_error:
-                    summary += f" — {result_content.split(chr(10))[0]}"
-
-            case "Bash":
-                cmd = inp.get("command", "")
-                if len(cmd) > 60:
-                    cmd = cmd[:57] + "..."
-                summary = f"Ran `{cmd}`"
+                    self.write(
+                        Text.from_markup(f"  [dim]{RESPONSE_GUTTER}  {result_lines[0][:120]}[/dim]")
+                    )
+                    for line in result_lines[1:max_preview]:
+                        display = line[:120] + "..." if len(line) > 120 else line
+                        self.write(Text.from_markup(f"     [dim]{display}[/dim]"))
+                    remaining = len(result_lines) - max_preview
+                    if remaining > 0:
+                        self.write(Text.from_markup(f"     [dim]… +{remaining} lines[/dim]"))
 
             case "Glob":
-                first_line = result_lines[0] if result_lines else ""
-                summary = first_line if first_line else "Glob search"
-
-            case "Grep":
-                first_line = result_lines[0] if result_lines else ""
-                summary = first_line if first_line else "Grep search"
-
-            case _:
-                summary = tool_name
-
-        self.write(Text.from_markup(f"  [{status_color}]{status_icon}[/] [bold]{summary}[/bold]"))
-
-        # For errors, show the full error detail
-        if is_error and result_content.strip():
-            for line in result_lines[:5]:
-                display = line[:120] + "..." if len(line) > 120 else line
-                self.write(Text.from_markup(f"  [dim]{RESPONSE_GUTTER} {display}[/dim]"))
-
-        # For bash, show a few lines of output
-        elif tool_name == "Bash" and result_content.strip() and not is_error:
-            for line in result_lines[:4]:
-                display = line[:120] + "..." if len(line) > 120 else line
-                self.write(Text.from_markup(f"  [dim]{RESPONSE_GUTTER} {display}[/dim]"))
-            if len(result_lines) > 4:
+                first_line = result_lines[0] if result_lines else "Glob search"
                 self.write(
                     Text.from_markup(
-                        f"  [dim]{RESPONSE_GUTTER} ... ({len(result_lines) - 4} more lines)[/dim]"
+                        f"  [{status_color}]{dot}[/] [bold]Glob[/bold] [dim]{first_line}[/dim]"
                     )
                 )
+
+            case "Grep":
+                first_line = result_lines[0] if result_lines else "Grep search"
+                self.write(
+                    Text.from_markup(
+                        f"  [{status_color}]{dot}[/] [bold]Grep[/bold] [dim]{first_line}[/dim]"
+                    )
+                )
+
+            case _:
+                self.write(Text.from_markup(f"  [{status_color}]{dot}[/] [bold]{tool_name}[/bold]"))
+
+        # For errors on non-Bash tools, show error detail
+        if is_error and tool_name != "Bash" and result_content.strip():
+            for line in result_lines[:5]:
+                display = line[:120] + "..." if len(line) > 120 else line
+                self.write(Text.from_markup(f"  [dim]{RESPONSE_GUTTER}  {display}[/dim]"))
 
     def info(self, text: str) -> None:
         self.write(Text.from_markup(f"[dim]{text}[/dim]"))
@@ -296,10 +337,21 @@ class PermissionPrompt(OptionList):
 
     PermissionPrompt:focus {
         border-top: solid rgb(200,200,200);
+        border-bottom: none;
+        border-left: none;
+        border-right: none;
     }
 
     PermissionPrompt > .option-list--option-highlighted {
+        color: $foreground;
         background: rgb(50,50,65);
+        text-style: none;
+    }
+
+    PermissionPrompt:focus > .option-list--option-highlighted {
+        color: $foreground;
+        background: rgb(50,50,65);
+        text-style: none;
     }
 
     PermissionPrompt > .option-list--option {
@@ -321,8 +373,24 @@ class PermissionPrompt(OptionList):
         self._options_data = choices
         self.clear_options()
         for i, (opt_id, label) in enumerate(choices):
-            self.add_option(Option(f"  {PROMPT_SYMBOL} {i + 1}. {label}", id=opt_id))
+            self.add_option(Option(self._format_choice(i, label, selected=i == 0), id=opt_id))
         self.highlighted = 0
+
+    def _format_choice(self, index: int, label: str, selected: bool) -> Text:
+        """Format a choice label, highlighting the selected row."""
+        num = index + 1
+        if selected:
+            return Text.from_markup(f"  [rgb(180,130,255)]{PROMPT_SYMBOL} {num}.[/] {label}")
+        return Text.from_markup(f"    [dim]{num}.[/] [dim]{label}[/]")
+
+    def _refresh_labels(self) -> None:
+        """Update option labels so only the highlighted row shows ❯ and color."""
+        idx = self.highlighted
+        for i, (_opt_id, label) in enumerate(self._options_data):
+            self.replace_option_prompt_at_index(i, self._format_choice(i, label, selected=i == idx))
+
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        self._refresh_labels()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         if event.option.id:
@@ -333,6 +401,180 @@ class PermissionPrompt(OptionList):
         if 1 <= num <= len(self._options_data):
             opt_id = self._options_data[num - 1][0]
             self.post_message(self.PermissionChosen(opt_id))
+
+
+# ── AskUser Prompt ────────────────────────────────────────────────────────────
+
+
+class AskUserPrompt(Vertical):
+    """Compound widget: option list + free-text input for the AskUser tool."""
+
+    DEFAULT_CSS = """
+    AskUserPrompt {
+        margin: 0 0 1 0;
+        border: none;
+        padding: 0;
+        height: auto;
+        max-height: 10;
+        background: transparent;
+        display: none;
+    }
+
+    AskUserPrompt > #askuser-options {
+        height: auto;
+        max-height: 8;
+        border-top: solid rgb(136,136,136);
+        border-bottom: none;
+        border-left: none;
+        border-right: none;
+        padding: 0 1;
+        scrollbar-size: 0 0;
+        background: transparent;
+    }
+
+    AskUserPrompt > #askuser-options:focus {
+        border-top: solid rgb(200,200,200);
+    }
+
+    AskUserPrompt > #askuser-options > .option-list--option-highlighted {
+        color: $foreground;
+        background: rgb(50,50,65);
+        text-style: none;
+    }
+
+    AskUserPrompt > #askuser-options:focus > .option-list--option-highlighted {
+        color: $foreground;
+        background: rgb(50,50,65);
+        text-style: none;
+    }
+
+    AskUserPrompt > #askuser-options > .option-list--option {
+        padding: 0;
+    }
+
+    AskUserPrompt > #askuser-input {
+        height: 1;
+        border: none;
+        padding: 0 0;
+        margin: 0 0 0 3;
+        display: none;
+        background: transparent;
+    }
+    """
+
+    class AnswerChosen(TextualMessage):
+        def __init__(self, answer: str) -> None:
+            super().__init__()
+            self.answer = answer
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._options_data: list[dict[str, str]] = []  # [{label, description}]
+        self._in_freetext = False
+
+    def compose(self) -> ComposeResult:
+        yield OptionList(id="askuser-options")
+        yield Input(placeholder=f" {PROMPT_SYMBOL} Type your answer...", id="askuser-input")
+
+    def set_question(self, question: str, options: list[dict[str, str]]) -> None:
+        """Populate options. Auto-appends 'Other' for free-text."""
+        self._options_data = list(options)
+        self._in_freetext = False
+        opts = self.query_one("#askuser-options", OptionList)
+        inp = self.query_one("#askuser-input", Input)
+        opts.clear_options()
+        inp.display = False
+        opts.display = True
+
+        all_choices = list(options) + [{"label": "Other", "description": "Type a custom answer"}]
+        for i, opt in enumerate(all_choices):
+            opts.add_option(
+                Option(
+                    self._format_choice(i, opt["label"], selected=i == 0),
+                    id=f"askuser-opt-{i}",
+                )
+            )
+        opts.highlighted = 0
+
+    def activate(self) -> None:
+        """Focus the option list. Call this when showing the prompt interactively."""
+        self.query_one("#askuser-options", OptionList).focus()
+
+    def _format_choice(self, index: int, label: str, selected: bool) -> Text:
+        num = index + 1
+        if selected:
+            return Text.from_markup(f"  [rgb(180,130,255)]{PROMPT_SYMBOL} {num}.[/] {label}")
+        return Text.from_markup(f"    [dim]{num}.[/] [dim]{label}[/]")
+
+    def _refresh_labels(self) -> None:
+        opts = self.query_one("#askuser-options", OptionList)
+        idx = opts.highlighted
+        all_choices = list(self._options_data) + [
+            {"label": "Other", "description": "Type a custom answer"}
+        ]
+        for i, opt in enumerate(all_choices):
+            opts.replace_option_prompt_at_index(
+                i, self._format_choice(i, opt["label"], selected=i == idx)
+            )
+
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        if event.option_list.id == "askuser-options":
+            self._refresh_labels()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        if event.option_list.id != "askuser-options":
+            return
+        opts = self.query_one("#askuser-options", OptionList)
+        total = len(self._options_data) + 1  # +1 for "Other"
+        selected_idx = event.option_index
+
+        if selected_idx == total - 1:
+            # "Other" selected — switch to free-text mode
+            self._in_freetext = True
+            opts.display = False
+            inp = self.query_one("#askuser-input", Input)
+            inp.value = ""
+            inp.display = True
+            inp.focus()
+        else:
+            # Regular option selected
+            label = self._options_data[selected_idx]["label"]
+            self.post_message(self.AnswerChosen(label))
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "askuser-input" and self._in_freetext:
+            text = event.value.strip()
+            if text:
+                self.post_message(self.AnswerChosen(text))
+
+    def select_by_number(self, num: int) -> None:
+        """Select an option by its 1-based number."""
+        if self._in_freetext:
+            return
+        total = len(self._options_data) + 1
+        if 1 <= num <= total:
+            if num == total:
+                # "Other"
+                self._in_freetext = True
+                self.query_one("#askuser-options", OptionList).display = False
+                inp = self.query_one("#askuser-input", Input)
+                inp.value = ""
+                inp.display = True
+                inp.focus()
+            else:
+                label = self._options_data[num - 1]["label"]
+                self.post_message(self.AnswerChosen(label))
+
+    def handle_escape(self) -> None:
+        """Escape: if in free-text mode, go back to options. Otherwise cancel."""
+        if self._in_freetext:
+            self._in_freetext = False
+            self.query_one("#askuser-input", Input).display = False
+            opts = self.query_one("#askuser-options", OptionList)
+            opts.display = True
+            opts.focus()
+        else:
+            self.post_message(self.AnswerChosen("User declined to answer"))
 
 
 # ── Prompt Input ──────────────────────────────────────────────────────────────
@@ -449,6 +691,7 @@ class GrimoireApp(App):
         yield StreamingIndicator(id="indicator")
         yield CommandDropdown(id="cmd-dropdown")
         yield PermissionPrompt(id="perm-prompt")
+        yield AskUserPrompt(id="askuser-prompt")
         yield PromptInput(
             placeholder=f" {PROMPT_SYMBOL} Type a message... (/ for commands)", id="input"
         )
@@ -521,7 +764,26 @@ class GrimoireApp(App):
     # ── Keyboard navigation for dropdown ──────────────────────────────────
 
     def on_key(self, event: Any) -> None:
-        """Handle keys for dropdown navigation and permission prompts."""
+        """Handle keys for dropdown navigation, permission prompts, and ask-user."""
+        # AskUser prompt — handle number keys and escape
+        if getattr(self, "_waiting_askuser", False):
+            askuser = self.query_one("#askuser-prompt", AskUserPrompt)
+            if not askuser._in_freetext:
+                if event.key in ("1", "2", "3", "4", "5", "6", "7", "8", "9"):
+                    event.prevent_default()
+                    event.stop()
+                    askuser.select_by_number(int(event.key))
+                elif event.key == "escape":
+                    event.prevent_default()
+                    event.stop()
+                    askuser.handle_escape()
+            else:
+                if event.key == "escape":
+                    event.prevent_default()
+                    event.stop()
+                    askuser.handle_escape()
+            return
+
         # Permission prompt — handle number keys and escape
         if getattr(self, "_waiting_permission", False):
             perm_prompt = self.query_one("#perm-prompt", PermissionPrompt)
@@ -616,6 +878,15 @@ class GrimoireApp(App):
             self._permission_response = event.choice
             self._permission_event.set()
 
+    # ── AskUser selection ────────────────────────────────────────────────
+
+    @on(AskUserPrompt.AnswerChosen)
+    def on_askuser_answer(self, event: AskUserPrompt.AnswerChosen) -> None:
+        """Handle ask-user prompt answer."""
+        if getattr(self, "_waiting_askuser", False):
+            self._askuser_response = event.answer
+            self._askuser_event.set()
+
     # ── Submit ────────────────────────────────────────────────────────────
 
     @on(Input.Submitted, "#input")
@@ -685,12 +956,7 @@ class GrimoireApp(App):
         self._update_status_bar()
 
         mode = new_mode.value
-        mode_desc = {
-            "default": "ask before write operations",
-            "plan": "read-only, plan file only",
-            "auto": "all operations allowed",
-        }
-        chat.info(f"Mode: {mode} ({mode_desc[mode]})")
+        chat.info(f"Mode: {mode} ({MODE_DESCRIPTIONS[mode]})")
 
         # Show plan file path when entering plan mode
         if new_mode == PermissionMode.PLAN:
@@ -702,12 +968,7 @@ class GrimoireApp(App):
     def _update_status_bar(self) -> None:
         """Refresh the status bar with current model and mode."""
         mode = self.permission_mode.value
-        mode_colors = {
-            "default": "rgb(136,136,136)",
-            "plan": "rgb(100,180,255)",
-            "auto": "rgb(78,186,101)",
-        }
-        color = mode_colors.get(mode, "rgb(136,136,136)")
+        color = MODE_COLORS.get(mode, "rgb(136,136,136)")
         status = self.query_one("#status-bar", Static)
         status.update(
             f" {self.provider.model}  {RESPONSE_GUTTER}  [{color}]{mode}[/]  {RESPONSE_GUTTER}  {self.cwd}"
@@ -789,10 +1050,41 @@ class GrimoireApp(App):
                 chat.info("  Denied.")
                 return PermissionResult(allowed=False, reason="User denied permission")
 
+        async def ask_user_callback(question: str, options: list[dict]) -> str:
+            """Show the AskUser prompt and wait for the user's answer."""
+            import asyncio as _aio
+
+            chat.write(Text(""))
+            chat.write(Text.from_markup(f"  [bold]{question}[/bold]"))
+
+            input_widget = self.query_one("#input", PromptInput)
+            askuser_prompt = self.query_one("#askuser-prompt", AskUserPrompt)
+
+            input_widget.display = False
+            askuser_prompt.set_question(question, options)
+            askuser_prompt.display = True
+            askuser_prompt.activate()
+
+            self._askuser_response: str | None = None
+            self._askuser_event = _aio.Event()
+            self._waiting_askuser = True
+
+            await self._askuser_event.wait()
+            self._waiting_askuser = False
+
+            askuser_prompt.display = False
+            input_widget.display = True
+            input_widget.focus()
+
+            answer = self._askuser_response or "No answer provided"
+            chat.info(f"  → {answer}")
+            return answer
+
         context = ToolUseContext(
             cwd=self.cwd,
             permission_mode=self.permission_mode,
             permission_callback=permission_callback,
+            ask_user_callback=ask_user_callback,
             session_id=self.session_id,
         )
 
@@ -839,13 +1131,13 @@ class GrimoireApp(App):
             if len(pending_reads) == 1:
                 chat.write(
                     Text.from_markup(
-                        f"  [rgb(78,186,101)]●[/] [bold]Read {pending_reads[0]}[/bold]"
+                        f"  [rgb(78,186,101)]●[/] [bold]Read[/bold]({pending_reads[0]})"
                     )
                 )
             else:
                 chat.write(
                     Text.from_markup(
-                        f"  [rgb(78,186,101)]●[/] [bold]Read {len(pending_reads)} files[/bold]"
+                        f"  [rgb(78,186,101)]●[/] [bold]Read[/bold] [dim]{len(pending_reads)} files[/dim]"
                     )
                 )
             pending_reads = []

@@ -62,6 +62,7 @@ class AnthropicProvider(LLMProvider):
         super().__init__(config)
         self._is_oauth = bool(config.auth_token)
         self._session_id = str(uuid.uuid4())
+        self._cached_metadata: dict[str, Any] | None = None
 
         client_kwargs: dict[str, Any] = {
             "max_retries": 2,
@@ -87,29 +88,32 @@ class AnthropicProvider(LLMProvider):
         self.client = anthropic.AsyncAnthropic(**client_kwargs)
 
     def _build_metadata(self) -> dict[str, Any] | None:
-        """Build the metadata object required for OAuth requests."""
+        """Build the metadata object required for OAuth requests. Cached after first call."""
         if not self._is_oauth:
             return None
+
+        if self._cached_metadata is not None:
+            return self._cached_metadata
 
         from grimoire.services.oauth import load_tokens
 
         tokens = load_tokens()
         account_uuid = ""
         if tokens and tokens.account_email:
-            # Use email hash as account identifier
             import hashlib
 
             account_uuid = hashlib.sha256(tokens.account_email.encode()).hexdigest()[:16]
 
-        return {
+        self._cached_metadata = {
             "user_id": json.dumps(
                 {
                     "device_id": _get_device_id(),
                     "account_uuid": account_uuid,
-                    "session_id": str(uuid.uuid4()),
+                    "session_id": self._session_id,
                 }
             ),
         }
+        return self._cached_metadata
 
     async def stream(
         self,
@@ -119,7 +123,7 @@ class AnthropicProvider(LLMProvider):
         max_retries: int = 3,
     ) -> AsyncGenerator[StreamEvent]:
         """Stream a response from Claude, with retry logic for transient errors."""
-        import asyncio as _asyncio
+        import asyncio
 
         for attempt in range(max_retries + 1):
             try:
@@ -133,7 +137,7 @@ class AnthropicProvider(LLMProvider):
                         type="text_delta",
                         text=f"\n[Rate limited, retrying in {wait}s...]\n",
                     )
-                    await _asyncio.sleep(wait)
+                    await asyncio.sleep(wait)
                 else:
                     raise
             except anthropic.APIConnectionError:
@@ -142,7 +146,7 @@ class AnthropicProvider(LLMProvider):
                         type="text_delta",
                         text="\n[Connection error, retrying...]\n",
                     )
-                    await _asyncio.sleep(2)
+                    await asyncio.sleep(2)
                 else:
                     raise
             except anthropic.InternalServerError:
@@ -152,7 +156,7 @@ class AnthropicProvider(LLMProvider):
                         type="text_delta",
                         text=f"\n[Server error, retrying in {wait}s...]\n",
                     )
-                    await _asyncio.sleep(wait)
+                    await asyncio.sleep(wait)
                 else:
                     raise
 

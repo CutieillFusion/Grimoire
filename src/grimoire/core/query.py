@@ -274,18 +274,17 @@ async def _execute_tool(
         from grimoire.core.permission import PermissionMode, check_tool_permission
 
         mode = params.context.permission_mode or PermissionMode.DEFAULT
-        if True:  # Always check permissions
-            mode_perm = await check_tool_permission(
-                tool,
-                validated_input,
-                params.context,
-                mode=mode,
+        mode_perm = await check_tool_permission(
+            tool,
+            validated_input,
+            params.context,
+            mode=mode,
+        )
+        if not mode_perm.allowed:
+            return ToolResult(
+                content=f"Blocked ({params.context.permission_mode.value} mode): {mode_perm.reason or 'Operation not allowed'}",
+                is_error=True,
             )
-            if not mode_perm.allowed:
-                return ToolResult(
-                    content=f"Blocked ({params.context.permission_mode.value} mode): {mode_perm.reason or 'Operation not allowed'}",
-                    is_error=True,
-                )
 
         # Execute
         return await tool.call(validated_input, params.context)
