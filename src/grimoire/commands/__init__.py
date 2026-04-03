@@ -12,6 +12,7 @@ def create_command_registry() -> CommandRegistry:
     from grimoire.commands.diff import handle_diff
     from grimoire.commands.init_cmd import handle_init
     from grimoire.commands.model import handle_model
+    from grimoire.commands.pair import handle_pair
     from grimoire.commands.plan import handle_plan
     from grimoire.commands.resume import handle_resume
     from grimoire.commands.review import handle_review
@@ -28,6 +29,7 @@ def create_command_registry() -> CommandRegistry:
     registry.register("init", "Generate a GRIMOIRE.md for this project", handle_init)
     registry.register("context", "Show context window token usage", handle_context)
     registry.register("cost", "Show session cost and token usage", handle_cost)
+    registry.register("pair", "Enter/exit pair mode (read-only investigation)", handle_pair)
     registry.register("plan", "Enter/exit plan mode (usage: /plan [show|exit])", handle_plan)
     registry.register("resume", "Restore a previous session (usage: /resume [id])", handle_resume)
 

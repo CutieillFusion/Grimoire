@@ -500,8 +500,12 @@ def is_command_readonly(command: str) -> bool:
             continue
 
         # Check for output redirection (always a write)
+        # Allow stderr-to-null redirections (2>/dev/null, 2>&1) as they're harmless
         if ">" in part and ">(" not in part:
-            return False
+            stripped_redirects = re.sub(r"\d*>\s*/dev/null", "", part)
+            stripped_redirects = re.sub(r"\d*>&\d+", "", stripped_redirects)
+            if ">" in stripped_redirects and ">(" not in stripped_redirects:
+                return False
 
         words = part.split()
         if not words:

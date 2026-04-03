@@ -80,6 +80,7 @@ class ToolUseContext:
         permission_mode: Any | None = None,
         session_id: str | None = None,
         ask_user_callback: Any | None = None,
+        mode_change_callback: Any | None = None,
     ):
         self.cwd = cwd
         self.debug = debug
@@ -87,6 +88,7 @@ class ToolUseContext:
         self.permission_mode = permission_mode
         self.session_id = session_id
         self.ask_user_callback = ask_user_callback
+        self.mode_change_callback = mode_change_callback
 
 
 class ToolRegistry:

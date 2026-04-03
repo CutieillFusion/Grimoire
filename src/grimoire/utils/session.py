@@ -80,6 +80,35 @@ class SessionInfo:
     first_message: str
 
 
+def format_relative_time(mtime: float) -> str:
+    """Format a modification timestamp as a human-readable relative time string."""
+    import time
+
+    age = time.time() - mtime
+    if age < 60:
+        return "just now"
+    elif age < 3600:
+        mins = int(age / 60)
+        return f"{mins}m ago"
+    elif age < 86400:
+        hours = int(age / 3600)
+        return f"{hours}h ago"
+    elif age < 2 * 86400:
+        return "yesterday"
+    elif age < 7 * 86400:
+        days = int(age / 86400)
+        return f"{days}d ago"
+    elif age < 30 * 86400:
+        weeks = int(age / (7 * 86400))
+        return f"{weeks}w ago"
+    elif age < 365 * 86400:
+        months = int(age / (30 * 86400))
+        return f"{months}mo ago"
+    else:
+        years = int(age / (365 * 86400))
+        return f"{years}y ago"
+
+
 def list_sessions(session_dir: Path, limit: int = 20) -> list[SessionInfo]:
     """List recent sessions sorted by modification time."""
     sessions: list[SessionInfo] = []

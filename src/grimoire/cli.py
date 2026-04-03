@@ -33,6 +33,11 @@ def main(
         None, "-p", "--prompt", help="Run a single prompt non-interactively"
     ),
     model: str | None = typer.Option(None, "-m", "--model", help="Override the model to use"),
+    permission_mode: str | None = typer.Option(
+        None,
+        "--permission-mode",
+        help="Initial permission mode (default, 'accept edits', plan, pair, auto)",
+    ),
     version: bool = typer.Option(False, "-v", "--version", help="Show version and exit"),
     login: bool = typer.Option(False, "--login", help="Authenticate via OAuth (opens browser)"),
     logout: bool = typer.Option(False, "--logout", help="Clear stored OAuth credentials"),
@@ -124,6 +129,21 @@ def main(
             system_prompt=system_prompt,
             cwd=cwd,
         )
+
+        # Apply permission mode from CLI flag or config
+        if permission_mode:
+            from grimoire.core.permission import PermissionMode
+
+            try:
+                app_instance.permission_mode = PermissionMode(permission_mode)
+            except ValueError:
+                typer.echo(
+                    f"Error: Invalid permission mode '{permission_mode}'. "
+                    f"Valid modes: default, accept_edits, plan, pair, auto",
+                    err=True,
+                )
+                raise typer.Exit(1)
+
         app_instance.run(mouse=False)
 
 

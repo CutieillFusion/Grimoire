@@ -21,7 +21,7 @@ class GrimoireSettings(BaseModel):
     """Grimoire configuration settings."""
 
     model: str = DEFAULT_MODEL
-    permission_mode: str = "default"  # default, auto, plan
+    permission_mode: str = "default"  # default, "accept edits", plan, pair, auto
     auto_compact: bool = True
     theme: str = "dark"
     max_output_tokens: int = 16_384

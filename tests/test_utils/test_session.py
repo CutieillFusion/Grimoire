@@ -1,7 +1,10 @@
 """Tests for session persistence."""
 
+import time
+
 from grimoire.core.message import AssistantMessage, TextBlock, create_user_message
 from grimoire.utils.session import (
+    format_relative_time,
     list_sessions,
     load_session,
     new_session_id,
@@ -52,3 +55,63 @@ def test_list_sessions(tmp_path):
     ids = {s.session_id for s in sessions}
     assert "sess-1" in ids
     assert "sess-2" in ids
+
+
+def test_list_sessions_empty_dir(tmp_path):
+    sessions = list_sessions(tmp_path)
+    assert sessions == []
+
+
+def test_list_sessions_limit(tmp_path):
+    for i in range(5):
+        save_message(tmp_path, f"sess-{i}", create_user_message(f"message {i}"))
+    sessions = list_sessions(tmp_path, limit=3)
+    assert len(sessions) == 3
+
+
+def test_list_sessions_nonexistent_dir(tmp_path):
+    sessions = list_sessions(tmp_path / "does_not_exist")
+    assert sessions == []
+
+
+# ── format_relative_time ──────────────────────────────────────────────────────
+
+
+def test_format_relative_time_just_now():
+    result = format_relative_time(time.time() - 5)
+    assert result == "just now"
+
+
+def test_format_relative_time_minutes():
+    result = format_relative_time(time.time() - 90)  # 1.5 minutes ago
+    assert result == "1m ago"
+
+
+def test_format_relative_time_hours():
+    result = format_relative_time(time.time() - 7200)  # 2 hours ago
+    assert result == "2h ago"
+
+
+def test_format_relative_time_yesterday():
+    result = format_relative_time(time.time() - 86400 * 1.5)
+    assert result == "yesterday"
+
+
+def test_format_relative_time_days():
+    result = format_relative_time(time.time() - 86400 * 4)
+    assert result == "4d ago"
+
+
+def test_format_relative_time_weeks():
+    result = format_relative_time(time.time() - 86400 * 14)
+    assert result == "2w ago"
+
+
+def test_format_relative_time_months():
+    result = format_relative_time(time.time() - 86400 * 60)
+    assert result == "2mo ago"
+
+
+def test_format_relative_time_years():
+    result = format_relative_time(time.time() - 86400 * 400)
+    assert result == "1y ago"

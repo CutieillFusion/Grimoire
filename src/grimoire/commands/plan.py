@@ -50,6 +50,10 @@ async def handle_plan(args: str, chat: ChatDisplay, app: GrimoireApp) -> None:
             app._pre_plan_mode = app.permission_mode
             app.permission_mode = PermissionMode.PLAN
             app._update_status_bar()
+            app._inject_mode_change_message(
+                "Entered plan mode. Read-only except plan file. "
+                "Write your plan, then call ExitPlanMode when ready."
+            )
             plan_path = get_plan_file_path(app.session_id)
             chat.write(chat._text(""))
             chat.write(
@@ -123,6 +127,10 @@ async def _show_plan_approval(chat: ChatDisplay, app: GrimoireApp) -> None:
         # Exit plan mode
         app.permission_mode = getattr(app, "_pre_plan_mode", PermissionMode.DEFAULT)
         app._update_status_bar()
+        app._inject_mode_change_message(
+            f"Exited plan mode. Now in {app.permission_mode.value} mode. "
+            f"You can now make edits, run tools, and take actions."
+        )
         chat.write(Text.from_markup("[rgb(78,186,101)]Plan approved.[/] You can now make edits."))
         chat.info(f"  Plan file: {plan_path}")
     elif response == "reject":

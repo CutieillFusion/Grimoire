@@ -93,3 +93,108 @@ async def test_always_allowed_tools(ctx):
         tool.is_read_only = False
         result = await check_tool_permission(tool, FakeInput(), ctx, mode=PermissionMode.PLAN)
         assert result.allowed, f"{name} should always be allowed"
+
+
+# ── Accept Edits mode tests ─────────────────────────────────────────────────
+
+
+class FakeFileInput(BaseModel):
+    file_path: str = "/tmp/test.txt"
+    content: str = "hello"
+
+
+class FakeBashInput(BaseModel):
+    command: str = ""
+
+
+class WriteToolWithName(Tool):
+    name = "Write"
+    description = "writes files"
+    input_schema = FakeFileInput
+
+    async def call(self, tool_input, context):
+        return ToolResult(content="ok")
+
+
+class EditToolWithName(Tool):
+    name = "Edit"
+    description = "edits files"
+    input_schema = FakeFileInput
+
+    async def call(self, tool_input, context):
+        return ToolResult(content="ok")
+
+
+class BashToolFake(Tool):
+    name = "Bash"
+    description = "runs commands"
+    input_schema = FakeBashInput
+
+    async def call(self, tool_input, context):
+        return ToolResult(content="ok")
+
+
+@pytest.mark.asyncio
+async def test_accept_edits_allows_file_writes(ctx):
+    """Accept edits mode auto-allows Write and Edit tools."""
+    for ToolCls in [WriteToolWithName, EditToolWithName]:
+        tool = ToolCls()
+        result = await check_tool_permission(
+            tool, FakeFileInput(), ctx, mode=PermissionMode.ACCEPT_EDITS
+        )
+        assert result.allowed, f"{tool.name} should be allowed in accept_edits mode"
+
+
+@pytest.mark.asyncio
+async def test_accept_edits_allows_filesystem_bash(ctx):
+    """Accept edits mode auto-allows filesystem bash commands."""
+    tool = BashToolFake()
+    allowed_commands = ["mkdir -p /tmp/test", "touch /tmp/file", "rm /tmp/file", "mv a b", "cp a b"]
+    for cmd in allowed_commands:
+        inp = FakeBashInput(command=cmd)
+        result = await check_tool_permission(tool, inp, ctx, mode=PermissionMode.ACCEPT_EDITS)
+        assert result.allowed, f"'{cmd}' should be allowed in accept_edits mode"
+
+
+@pytest.mark.asyncio
+async def test_accept_edits_allows_sed_inplace(ctx):
+    """Accept edits mode allows sed -i but not plain sed."""
+    tool = BashToolFake()
+
+    # sed -i should be allowed
+    inp = FakeBashInput(command="sed -i 's/foo/bar/' file.txt")
+    result = await check_tool_permission(tool, inp, ctx, mode=PermissionMode.ACCEPT_EDITS)
+    assert result.allowed, "sed -i should be allowed in accept_edits mode"
+
+    # plain sed (without -i) is read-only, so it gets allowed by the read-only check
+    # (it doesn't modify files without -i)
+
+
+@pytest.mark.asyncio
+async def test_accept_edits_asks_for_other_bash(ctx):
+    """Accept edits mode falls through to ask for non-filesystem bash commands."""
+    tool = BashToolFake()
+    inp = FakeBashInput(command="curl https://example.com")
+    # No callback → should be denied (falls through to default behavior)
+    result = await check_tool_permission(tool, inp, ctx, mode=PermissionMode.ACCEPT_EDITS)
+    assert not result.allowed
+
+
+# ── Pair mode tests ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_pair_mode_blocks_writes(ctx):
+    """Pair mode blocks all write operations."""
+    tool = WriteTool()
+    result = await check_tool_permission(tool, FakeInput(), ctx, mode=PermissionMode.PAIR)
+    assert not result.allowed
+    assert "Pair mode" in result.reason
+
+
+@pytest.mark.asyncio
+async def test_pair_mode_allows_reads(ctx):
+    """Pair mode allows read-only tools."""
+    tool = ReadOnlyTool()
+    result = await check_tool_permission(tool, FakeInput(), ctx, mode=PermissionMode.PAIR)
+    assert result.allowed

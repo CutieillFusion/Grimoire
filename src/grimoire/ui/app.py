@@ -6,7 +6,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from rich.markdown import Markdown
-from rich.padding import Padding
+from rich.table import Table
 from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
@@ -36,13 +36,17 @@ RESPONSE_GUTTER = "⎿"
 # Permission mode display config
 MODE_DESCRIPTIONS = {
     "default": "ask before write operations",
+    "accept edits": "auto-approve file edits",
     "plan": "read-only, plan file only",
+    "pair": "read-only investigation",
     "auto": "all operations allowed",
 }
 MODE_COLORS = {
     "default": "rgb(136,136,136)",
+    "accept edits": "rgb(78,186,101)",
     "plan": "rgb(100,180,255)",
-    "auto": "rgb(78,186,101)",
+    "pair": "rgb(180,130,255)",
+    "auto": "rgb(255,180,50)",
 }
 
 
@@ -89,20 +93,24 @@ class ChatDisplay(RichLog):
         self.write(Text(""))
         self._stream_marker = len(self.lines)
 
+    def _bullet_block(self, text: str) -> Table:
+        """Render text with a ● bullet and proper hanging indent for wrapped lines."""
+        t = Table(
+            show_header=False, show_edge=False, show_lines=False,
+            box=None, padding=0, expand=True,
+        )
+        t.add_column(width=2, no_wrap=True)
+        t.add_column(ratio=1)
+        t.add_row(Text.from_markup(f"[bold]{ASSISTANT_DOT}[/bold]"), Markdown(text))
+        return t
+
     def update_stream(self, text: str) -> None:
         """Replace everything after the stream marker with new content."""
         if self._stream_marker is not None:
             del self.lines[self._stream_marker :]
             self._line_cache.clear()
             self.virtual_size = Size(self.virtual_size.width, len(self.lines))
-        # Prepend ● to the first line, indent continuation lines to align
-        stripped = text.strip()
-        lines = stripped.split("\n", 1)
-        first_line = lines[0]
-        rest = lines[1] if len(lines) > 1 else ""
-        self.write(Markdown(f"**{ASSISTANT_DOT}** {first_line}"))
-        if rest:
-            self.write(Padding(Markdown(rest), (0, 0, 0, 2)))
+        self.write(self._bullet_block(text.strip()))
 
     def end_stream(self) -> None:
         """Finalize streaming — content is already in place."""
@@ -134,13 +142,7 @@ class ChatDisplay(RichLog):
 
     def assistant_text(self, text: str) -> None:
         self.write(Text(""))
-        # Prefix the first line with ● and indent continuation lines to align
-        lines = text.split("\n", 1)
-        first_line = lines[0] if lines else ""
-        rest = lines[1] if len(lines) > 1 else ""
-        self.write(Markdown(f"**{ASSISTANT_DOT}** {first_line}"))
-        if rest:
-            self.write(Padding(Markdown(rest), (0, 0, 0, 2)))
+        self.write(self._bullet_block(text))
 
     def tool_summary(
         self,
@@ -1022,25 +1024,58 @@ class GrimoireApp(App):
     # ── Mode cycling ──────────────────────────────────────────────────────
 
     def action_cycle_mode(self) -> None:
-        """Cycle through permission modes: default → plan → auto → default."""
+        """Cycle through permission modes: default → accept_edits → plan → pair → default."""
         from grimoire.core.permission import PermissionMode
 
-        cycle = [PermissionMode.DEFAULT, PermissionMode.PLAN, PermissionMode.AUTO]
-        current_idx = cycle.index(self.permission_mode)
+        cycle = [
+            PermissionMode.DEFAULT,
+            PermissionMode.ACCEPT_EDITS,
+            PermissionMode.PLAN,
+            PermissionMode.PAIR,
+        ]
+
+        # If current mode is not in the cycle (e.g. AUTO), start from default
+        if self.permission_mode in cycle:
+            current_idx = cycle.index(self.permission_mode)
+        else:
+            current_idx = -1
         new_mode = cycle[(current_idx + 1) % len(cycle)]
 
-        # Track pre-plan mode for restoring later
+        old_mode = self.permission_mode
+
+        # Stash pre-mode for restoring later
         if new_mode == PermissionMode.PLAN:
             self._pre_plan_mode = self.permission_mode
+        elif new_mode == PermissionMode.PAIR:
+            self._pre_pair_mode = self.permission_mode
 
         self.permission_mode = new_mode
         self._update_status_bar()
+
+        # Inject mode transition message so the model knows
+        if old_mode in (PermissionMode.PAIR, PermissionMode.PLAN):
+            self._inject_mode_change_message(
+                f"Exited {old_mode.value} mode. Now in {new_mode.value} mode. "
+                f"You can now make edits, run tools, and take actions."
+            )
 
     def _update_status_bar(self) -> None:
         """Refresh the status bar with current model and mode."""
         mode = self.permission_mode.value
         color = MODE_COLORS.get(mode, "rgb(136,136,136)")
-        self.query_one("#status-bar", Static).update(f" [{color}]{mode}[/] [dim]shift+tab[/]")
+        status_bar = self.query_one("#status-bar", Static)
+        status_bar.update(f" [{color}]{mode}[/] [dim]shift+tab[/]")
+        status_bar.refresh()
+
+    def _inject_mode_change_message(self, message: str) -> None:
+        """Inject a system context message into the conversation history.
+
+        This ensures the model knows the mode changed, even when it sees
+        old pair/plan mode behavior in earlier messages.
+        """
+        from grimoire.core.message import create_user_message
+
+        self.messages.append(create_user_message(f"[System: {message}]"))
 
     # ── Permission callback ───────────────────────────────────────────────
 
@@ -1116,6 +1151,65 @@ class GrimoireApp(App):
             chat.info("  Denied.")
             return PermissionResult(allowed=False, reason="User denied permission")
 
+    # ── Session picker ────────────────────────────────────────────────────
+
+    async def show_session_picker(self, sessions: list) -> str | None:
+        """Show an interactive session picker. Returns session_id or None."""
+        import asyncio as _aio
+
+        from grimoire.utils.session import format_relative_time
+
+        chat = self.query_one("#chat", ChatDisplay)
+        input_widget = self.query_one("#input", PromptInput)
+        askuser_prompt = self.query_one("#askuser-prompt", AskUserPrompt)
+
+        # Build options — each label has sid_short, age, msg count, preview
+        options: list[dict[str, str]] = []
+        sid_map: dict[str, str] = {}  # label -> session_id
+        for s in sessions:
+            sid_short = s.session_id[:8]
+            age_str = format_relative_time(s.modified)
+            preview = s.first_message[:40]
+            if len(s.first_message) > 40:
+                preview += "…"
+            label = f"{sid_short}  {age_str:>10s}  {s.message_count:>3d} msgs  {preview}"
+            options.append({"label": label, "description": ""})
+            sid_map[label] = s.session_id
+
+        chat.write(Text(""))
+        chat.write(Text.from_markup("  [bold]Select a session to resume:[/bold]"))
+
+        input_widget.display = False
+        askuser_prompt.set_question("Select a session to resume:", options)
+        askuser_prompt.display = True
+        askuser_prompt.activate()
+
+        self._askuser_response: str | None = None
+        self._askuser_event = _aio.Event()
+        self._waiting_askuser = True
+
+        await self._askuser_event.wait()
+        self._waiting_askuser = False
+
+        askuser_prompt.display = False
+        input_widget.display = True
+        input_widget.focus()
+
+        answer = self._askuser_response
+        if not answer or answer == "User declined to answer":
+            return None
+
+        # Direct match from the option labels
+        if answer in sid_map:
+            return sid_map[answer]
+
+        # "Other" free-text: treat as session ID prefix
+        for s in sessions:
+            if s.session_id.startswith(answer.strip()):
+                return s.session_id
+
+        return None
+
     # ── Query loop ────────────────────────────────────────────────────────
 
     @work(exclusive=True)
@@ -1160,15 +1254,130 @@ class GrimoireApp(App):
             chat.info(f"  → {answer}")
             return answer
 
+        async def mode_change_callback(action: str) -> str:
+            """Handle mode transitions requested by tools (ExitPairMode, ExitPlanMode)."""
+            import asyncio as _aio
+
+            from grimoire.core.permission import PermissionMode
+            from grimoire.utils.plans import get_plan, get_plan_file_path
+
+            if action == "exit_pair":
+                # Pair → Plan transition
+                self.permission_mode = PermissionMode.PLAN
+                self._pre_plan_mode = getattr(self, "_pre_pair_mode", PermissionMode.DEFAULT)
+                self._update_status_bar()
+                context.permission_mode = self.permission_mode
+
+                plan_path = get_plan_file_path(self.session_id)
+                chat.write(Text(""))
+                chat.write(
+                    Text.from_markup(
+                        "[rgb(100,180,255)]Transitioned to plan mode.[/] "
+                        "Use your investigation findings to build a plan."
+                    )
+                )
+                chat.info(f"  Plan file: {plan_path}")
+                return (
+                    "Exited pair mode. You are now in plan mode. "
+                    "Use your investigation findings to produce a concrete implementation plan. "
+                    f"Write your plan to {plan_path}. "
+                    "When done, call ExitPlanMode to present it for approval."
+                )
+
+            elif action == "exit_plan":
+                # Plan → approval flow → execution mode
+                plan = get_plan(self.session_id)
+                plan_path = get_plan_file_path(self.session_id)
+
+                if not plan:
+                    return "No plan to approve — write a plan file first."
+
+                # Display the plan
+                chat.write(Text(""))
+                chat.write(
+                    Text.from_markup(f"[bold]Plan[/bold] [dim]({plan_path})[/dim]")
+                )
+                chat.write(Text(""))
+                chat.write(Markdown(plan))
+                chat.write(Text(""))
+
+                # Show approval prompt with execution mode choices
+                input_widget = self.query_one("#input", PromptInput)
+                perm_prompt = self.query_one("#perm-prompt", PermissionPrompt)
+
+                input_widget.display = False
+                perm_prompt.set_choices(
+                    [
+                        ("approve_default", "Approve — execute in default mode"),
+                        ("approve_accept", "Approve — execute in accept edits mode"),
+                        ("reject", "Reject — give feedback"),
+                        ("continue", "Continue editing plan"),
+                    ]
+                )
+                perm_prompt.display = True
+                perm_prompt.focus()
+
+                self._permission_response = None
+                self._permission_event = _aio.Event()
+                self._waiting_permission = True
+
+                await self._permission_event.wait()
+                self._waiting_permission = False
+
+                perm_prompt.display = False
+                input_widget.display = True
+                input_widget.focus()
+
+                response = self._permission_response
+
+                if response == "approve_default":
+                    self.permission_mode = PermissionMode.DEFAULT
+                    self._update_status_bar()
+                    context.permission_mode = self.permission_mode
+                    chat.write(
+                        Text.from_markup("[rgb(78,186,101)]Plan approved.[/] Now in default mode.")
+                    )
+                    return (
+                        "Plan approved by user. You are now in default mode. "
+                        "You can now make edits, run tools, and take actions. "
+                        "Execute the plan."
+                    )
+                elif response == "approve_accept":
+                    self.permission_mode = PermissionMode.ACCEPT_EDITS
+                    self._update_status_bar()
+                    context.permission_mode = self.permission_mode
+                    chat.write(
+                        Text.from_markup(
+                            "[rgb(78,186,101)]Plan approved.[/] Now in accept edits mode."
+                        )
+                    )
+                    return (
+                        "Plan approved by user. You are now in accept edits mode. "
+                        "File edits are auto-approved. Execute the plan."
+                    )
+                elif response == "reject":
+                    chat.write(
+                        Text.from_markup(
+                            "[rgb(255,107,128)]Plan rejected.[/] Still in plan mode."
+                        )
+                    )
+                    return "Plan rejected by user. Still in plan mode. Revise the plan based on feedback."
+                else:
+                    chat.info("Continuing in plan mode.")
+                    return "User chose to continue editing. Still in plan mode."
+
+            return f"Unknown mode change action: {action}"
+
         context = ToolUseContext(
             cwd=self.cwd,
             permission_mode=self.permission_mode,
             permission_callback=permission_callback,
             ask_user_callback=ask_user_callback,
             session_id=self.session_id,
+            mode_change_callback=mode_change_callback,
         )
 
-        # Build system prompt — inject plan mode instructions if active
+        # Build system prompt — inject mode-specific instructions if active
         from grimoire.core.permission import PermissionMode
 
         system_prompt = list(self.system_prompt)
@@ -1179,11 +1388,26 @@ class GrimoireApp(App):
             plan_path = get_plan_file_path(self.session_id)
             plan_exists = get_plan(self.session_id) is not None
             system_prompt.append(get_plan_mode_instructions(plan_path, plan_exists))
+        elif self.permission_mode == PermissionMode.PAIR:
+            from grimoire.constants.prompts import get_pair_mode_instructions
+
+            system_prompt.append(get_pair_mode_instructions())
+
+        # Filter tools based on current mode — only show mode-exit tools when relevant
+        from grimoire.core.tool import ToolRegistry
+
+        active_tools = ToolRegistry()
+        for tool in self.tools.all():
+            if tool.name == "ExitPairMode" and self.permission_mode != PermissionMode.PAIR:
+                continue
+            if tool.name == "ExitPlanMode" and self.permission_mode != PermissionMode.PLAN:
+                continue
+            active_tools.register(tool)
 
         params = QueryParams(
             messages=list(self.messages),
             system_prompt=system_prompt,
-            tools=self.tools,
+            tools=active_tools,
             provider=self.provider,
             context=context,
         )
