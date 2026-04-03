@@ -74,6 +74,8 @@ class ChatDisplay(RichLog):
         super().__init__(**kwargs)
         self._auto_follow = True
         self._stream_marker: int | None = None  # line index where streaming started
+        self._pending_reads: list[str] = []  # buffered Read results for batching
+        self._read_marker: int | None = None  # line index for in-place Read counter
 
     def write(self, *args: Any, **kwargs: Any) -> Any:
         """Write content and auto-scroll to bottom if following."""
@@ -234,6 +236,50 @@ class ChatDisplay(RichLog):
                 display = line[:120] + "..." if len(line) > 120 else line
                 self.write(Text.from_markup(f"  [dim]{RESPONSE_GUTTER}  {display}[/dim]"))
 
+    def add_tool_result(
+        self,
+        tool_name: str,
+        tool_input: dict[str, Any] | None,
+        result_content: str,
+        is_error: bool = False,
+    ) -> None:
+        """Render a tool result, batching consecutive Reads with a live counter."""
+        if tool_name == "Read" and not is_error:
+            inp = tool_input or {}
+            path = inp.get("file_path", "file")
+            short = path.rsplit("/", 1)[-1] if "/" in path else path
+            lines = result_content.strip().split("\n") if result_content else []
+            self._pending_reads.append(f"{short} ({len(lines)} lines)")
+            self._update_read_counter()
+        else:
+            self.flush_reads()
+            self.tool_summary(tool_name, tool_input, result_content, is_error)
+
+    def _update_read_counter(self) -> None:
+        """Update the Read counter line in-place."""
+        n = len(self._pending_reads)
+        if n == 1:
+            label = f"  [rgb(78,186,101)]●[/] [bold]Read[/bold]({self._pending_reads[0]})"
+        else:
+            label = f"  [rgb(78,186,101)]●[/] [bold]Read[/bold] [dim]{n} files[/dim]"
+
+        if self._read_marker is not None:
+            # Replace the existing line
+            del self.lines[self._read_marker :]
+            self._line_cache.clear()
+            self.virtual_size = Size(self.virtual_size.width, len(self.lines))
+        else:
+            # First Read — mark the position
+            self._read_marker = len(self.lines)
+
+        self.write(Text.from_markup(label))
+
+    def flush_reads(self) -> None:
+        """Finalize the Read counter — the line is already rendered, just clear state."""
+        if self._pending_reads:
+            self._pending_reads = []
+        self._read_marker = None
+
     def info(self, text: str) -> None:
         self.write(Text.from_markup(f"[dim]{text}[/dim]"))
 
@@ -282,8 +328,8 @@ class CommandDropdown(OptionList):
     CommandDropdown {
         dock: bottom;
         height: auto;
-        max-height: 6;
-        margin: 0 2 1 2;
+        max-height: 5;
+        margin: 0 2 2 2;
         padding: 0;
         border: none;
         background: transparent;
@@ -407,7 +453,7 @@ class PermissionPrompt(OptionList):
 
 
 class AskUserPrompt(Vertical):
-    """Compound widget: option list + free-text input for the AskUser tool."""
+    """Compound widget: option list with inline free-text for the AskUser tool."""
 
     DEFAULT_CSS = """
     AskUserPrompt {
@@ -451,15 +497,6 @@ class AskUserPrompt(Vertical):
     AskUserPrompt > #askuser-options > .option-list--option {
         padding: 0;
     }
-
-    AskUserPrompt > #askuser-input {
-        height: 1;
-        border: none;
-        padding: 0 0;
-        margin: 0 0 0 3;
-        display: none;
-        background: transparent;
-    }
     """
 
     class AnswerChosen(TextualMessage):
@@ -469,28 +506,27 @@ class AskUserPrompt(Vertical):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self._options_data: list[dict[str, str]] = []  # [{label, description}]
+        self._options_data: list[dict[str, str]] = []
         self._in_freetext = False
+        self._freetext_buffer = ""
 
     def compose(self) -> ComposeResult:
         yield OptionList(id="askuser-options")
-        yield Input(placeholder=f" {PROMPT_SYMBOL} Type your answer...", id="askuser-input")
 
     def set_question(self, question: str, options: list[dict[str, str]]) -> None:
         """Populate options. Auto-appends 'Other' for free-text."""
         self._options_data = list(options)
         self._in_freetext = False
+        self._freetext_buffer = ""
         opts = self.query_one("#askuser-options", OptionList)
-        inp = self.query_one("#askuser-input", Input)
         opts.clear_options()
-        inp.display = False
-        opts.display = True
 
         all_choices = list(options) + [{"label": "Other", "description": "Type a custom answer"}]
+        other_idx = len(options)
         for i, opt in enumerate(all_choices):
             opts.add_option(
                 Option(
-                    self._format_choice(i, opt["label"], selected=i == 0),
+                    self._format_choice(i, opt["label"], selected=i == 0, is_other=i == other_idx),
                     id=f"askuser-opt-{i}",
                 )
             )
@@ -500,8 +536,21 @@ class AskUserPrompt(Vertical):
         """Focus the option list. Call this when showing the prompt interactively."""
         self.query_one("#askuser-options", OptionList).focus()
 
-    def _format_choice(self, index: int, label: str, selected: bool) -> Text:
+    def _format_choice(
+        self, index: int, label: str, selected: bool, is_other: bool = False
+    ) -> Text:
         num = index + 1
+        if is_other and self._in_freetext:
+            # Show typed text inline with cursor
+            return Text.from_markup(
+                f"  [rgb(180,130,255)]{PROMPT_SYMBOL} {num}.[/] {self._freetext_buffer}▏"
+            )
+        if is_other:
+            if selected:
+                return Text.from_markup(
+                    f"  [rgb(180,130,255)]{PROMPT_SYMBOL} {num}.[/] [dim][reverse]{label[0]}[/reverse]{label[1:]}[/]"
+                )
+            return Text.from_markup(f"    [dim]{num}. {label}[/]")
         if selected:
             return Text.from_markup(f"  [rgb(180,130,255)]{PROMPT_SYMBOL} {num}.[/] {label}")
         return Text.from_markup(f"    [dim]{num}.[/] [dim]{label}[/]")
@@ -513,39 +562,65 @@ class AskUserPrompt(Vertical):
             {"label": "Other", "description": "Type a custom answer"}
         ]
         for i, opt in enumerate(all_choices):
+            is_other = i == len(self._options_data)
             opts.replace_option_prompt_at_index(
-                i, self._format_choice(i, opt["label"], selected=i == idx)
+                i, self._format_choice(i, opt["label"], selected=i == idx, is_other=is_other)
             )
 
+    def _refresh_other_label(self) -> None:
+        """Update just the 'Other' row to show the current freetext buffer."""
+        opts = self.query_one("#askuser-options", OptionList)
+        other_idx = len(self._options_data)
+        opts.replace_option_prompt_at_index(
+            other_idx,
+            self._format_choice(other_idx, "Other", selected=True, is_other=True),
+        )
+
+    def _enter_freetext(self) -> None:
+        """Switch to inline free-text mode on the Other row."""
+        self._in_freetext = True
+        self._freetext_buffer = ""
+        opts = self.query_one("#askuser-options", OptionList)
+        opts.highlighted = len(self._options_data)  # highlight the Other row
+        self._refresh_other_label()
+
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
-        if event.option_list.id == "askuser-options":
+        if event.option_list.id == "askuser-options" and not self._in_freetext:
             self._refresh_labels()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         if event.option_list.id != "askuser-options":
             return
-        opts = self.query_one("#askuser-options", OptionList)
-        total = len(self._options_data) + 1  # +1 for "Other"
+        total = len(self._options_data) + 1
         selected_idx = event.option_index
 
         if selected_idx == total - 1:
-            # "Other" selected — switch to free-text mode
-            self._in_freetext = True
-            opts.display = False
-            inp = self.query_one("#askuser-input", Input)
-            inp.value = ""
-            inp.display = True
-            inp.focus()
+            self._enter_freetext()
         else:
-            # Regular option selected
             label = self._options_data[selected_idx]["label"]
             self.post_message(self.AnswerChosen(label))
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        if event.input.id == "askuser-input" and self._in_freetext:
-            text = event.value.strip()
-            if text:
-                self.post_message(self.AnswerChosen(text))
+    def process_freetext_key(self, key: str, character: str | None) -> bool:
+        """Handle a keystroke during freetext mode. Returns True if consumed."""
+        if key == "enter":
+            if self._freetext_buffer.strip():
+                self.post_message(self.AnswerChosen(self._freetext_buffer.strip()))
+            return True
+        elif key == "escape":
+            self._in_freetext = False
+            self._freetext_buffer = ""
+            self._refresh_labels()
+            return True
+        elif key == "backspace":
+            if self._freetext_buffer:
+                self._freetext_buffer = self._freetext_buffer[:-1]
+                self._refresh_other_label()
+            return True
+        elif character and len(character) == 1 and character.isprintable():
+            self._freetext_buffer += character
+            self._refresh_other_label()
+            return True
+        return True  # consume all keys in freetext mode
 
     def select_by_number(self, num: int) -> None:
         """Select an option by its 1-based number."""
@@ -554,13 +629,7 @@ class AskUserPrompt(Vertical):
         total = len(self._options_data) + 1
         if 1 <= num <= total:
             if num == total:
-                # "Other"
-                self._in_freetext = True
-                self.query_one("#askuser-options", OptionList).display = False
-                inp = self.query_one("#askuser-input", Input)
-                inp.value = ""
-                inp.display = True
-                inp.focus()
+                self._enter_freetext()
             else:
                 label = self._options_data[num - 1]["label"]
                 self.post_message(self.AnswerChosen(label))
@@ -569,10 +638,8 @@ class AskUserPrompt(Vertical):
         """Escape: if in free-text mode, go back to options. Otherwise cancel."""
         if self._in_freetext:
             self._in_freetext = False
-            self.query_one("#askuser-input", Input).display = False
-            opts = self.query_one("#askuser-options", OptionList)
-            opts.display = True
-            opts.focus()
+            self._freetext_buffer = ""
+            self._refresh_labels()
         else:
             self.post_message(self.AnswerChosen("User declined to answer"))
 
@@ -583,7 +650,7 @@ class AskUserPrompt(Vertical):
 class PromptInput(Input):
     DEFAULT_CSS = """
     PromptInput {
-        margin: 0 0 1 0;
+        margin: 0;
         border: round rgb(136,136,136);
         padding: 0 1;
         height: 3;
@@ -686,7 +753,9 @@ class GrimoireApp(App):
         self._all_commands.sort(key=lambda c: c[0])
 
     def compose(self) -> ComposeResult:
-        yield Static(f" {PRODUCT_NAME}", id="title-bar")
+        from grimoire import __version__
+
+        yield Static(f" [rgb(180,130,255)]{PRODUCT_NAME}[/] [dim]v{__version__}[/]", id="title-bar")
         yield ChatDisplay(id="chat", highlight=True, markup=True, wrap=True)
         yield StreamingIndicator(id="indicator")
         yield CommandDropdown(id="cmd-dropdown")
@@ -695,8 +764,10 @@ class GrimoireApp(App):
         yield PromptInput(
             placeholder=f" {PROMPT_SYMBOL} Type a message... (/ for commands)", id="input"
         )
+        mode = self.permission_mode.value
+        color = MODE_COLORS.get(mode, "rgb(136,136,136)")
         yield Static(
-            f" {self.provider.model}  {RESPONSE_GUTTER}  {self.permission_mode.value}  {RESPONSE_GUTTER}  {self.cwd}",
+            f" [{color}]{mode}[/] [dim]shift+tab[/]",
             id="status-bar",
         )
 
@@ -706,10 +777,14 @@ class GrimoireApp(App):
         chat = self.query_one("#chat", ChatDisplay)
         cat_lines = render_cat_colored()
 
+        from pathlib import Path
+
+        from grimoire.constants.models import display_name
+
+        display_cwd = self.cwd.replace(str(Path.home()), "~", 1)
         title_lines = [
-            f"[bold rgb(180,130,255)]{PRODUCT_NAME}[/] [dim]v0.1.0[/dim]",
-            "[dim]Your AI coding spellbook.[/dim]",
-            "[dim]Type a message to begin.[/dim]",
+            f"[rgb(227,152,80)]{display_name(self.provider.model)}[/]",
+            f"[dim]{display_cwd}[/dim]",
             "",
         ]
 
@@ -719,7 +794,7 @@ class GrimoireApp(App):
             cat_part = cat_lines[i] if i < len(cat_lines) else "           "
             title_part = title_lines[i] if i < len(title_lines) else ""
             if title_part:
-                chat.write(Text.from_markup(f"  {cat_part}   {title_part}"))
+                chat.write(Text.from_markup(f"  {cat_part}     {title_part}"))
             else:
                 chat.write(Text.from_markup(f"  {cat_part}"))
         chat.write(Text(""))
@@ -768,17 +843,25 @@ class GrimoireApp(App):
         # AskUser prompt — handle number keys and escape
         if getattr(self, "_waiting_askuser", False):
             askuser = self.query_one("#askuser-prompt", AskUserPrompt)
-            if not askuser._in_freetext:
-                if event.key in ("1", "2", "3", "4", "5", "6", "7", "8", "9"):
+            if askuser._in_freetext:
+                # Route all keys to the inline freetext handler
+                event.prevent_default()
+                event.stop()
+                askuser.process_freetext_key(event.key, event.character)
+            else:
+                # Auto-enter freetext if hovering "Other" and typing a printable char
+                opts = askuser.query_one("#askuser-options", OptionList)
+                on_other = opts.highlighted == len(askuser._options_data)
+                if on_other and event.character and event.character.isprintable():
+                    event.prevent_default()
+                    event.stop()
+                    askuser._enter_freetext()
+                    askuser.process_freetext_key(event.key, event.character)
+                elif event.key in ("1", "2", "3", "4", "5", "6", "7", "8", "9"):
                     event.prevent_default()
                     event.stop()
                     askuser.select_by_number(int(event.key))
                 elif event.key == "escape":
-                    event.prevent_default()
-                    event.stop()
-                    askuser.handle_escape()
-            else:
-                if event.key == "escape":
                     event.prevent_default()
                     event.stop()
                     askuser.handle_escape()
@@ -946,8 +1029,6 @@ class GrimoireApp(App):
         current_idx = cycle.index(self.permission_mode)
         new_mode = cycle[(current_idx + 1) % len(cycle)]
 
-        chat = self.query_one("#chat", ChatDisplay)
-
         # Track pre-plan mode for restoring later
         if new_mode == PermissionMode.PLAN:
             self._pre_plan_mode = self.permission_mode
@@ -955,24 +1036,81 @@ class GrimoireApp(App):
         self.permission_mode = new_mode
         self._update_status_bar()
 
-        mode = new_mode.value
-        chat.info(f"Mode: {mode} ({MODE_DESCRIPTIONS[mode]})")
-
-        # Show plan file path when entering plan mode
-        if new_mode == PermissionMode.PLAN:
-            from grimoire.utils.plans import get_plan_file_path
-
-            plan_path = get_plan_file_path(self.session_id)
-            chat.info(f"  Plan file: {plan_path}")
-
     def _update_status_bar(self) -> None:
         """Refresh the status bar with current model and mode."""
         mode = self.permission_mode.value
         color = MODE_COLORS.get(mode, "rgb(136,136,136)")
-        status = self.query_one("#status-bar", Static)
-        status.update(
-            f" {self.provider.model}  {RESPONSE_GUTTER}  [{color}]{mode}[/]  {RESPONSE_GUTTER}  {self.cwd}"
+        self.query_one("#status-bar", Static).update(
+            f" [{color}]{mode}[/] [dim]shift+tab[/]"
         )
+
+    # ── Permission callback ───────────────────────────────────────────────
+
+    async def _permission_callback(self, tool: Any, tool_input: Any) -> Any:
+        """Prompt the user — swap input box for permission selector."""
+        import asyncio as _aio
+
+        from grimoire.core.tool import PermissionResult
+
+        chat = self.query_one("#chat", ChatDisplay)
+
+        # Honor "always allow" from earlier in this session
+        if hasattr(self, "_always_allow") and tool.name in self._always_allow:
+            return PermissionResult(allowed=True)
+
+        tool_name = tool.name
+        detail = ""
+        if hasattr(tool_input, "command"):
+            detail = tool_input.command
+        elif hasattr(tool_input, "file_path"):
+            detail = tool_input.file_path
+
+        # Show context in chat
+        if detail:
+            chat.write(chat._text(""))
+            chat.write(chat._text(f"  [dim]{detail}[/]", markup=True))
+
+        # Hide the input, show the permission prompt in its place
+        input_widget = self.query_one("#input", PromptInput)
+        perm_prompt = self.query_one("#perm-prompt", PermissionPrompt)
+
+        input_widget.display = False
+        perm_prompt.set_choices(
+            [
+                ("allow", f"Yes, allow {tool_name}"),
+                ("always", f"Yes, allow all {tool_name} this session"),
+                ("deny", "No, deny"),
+            ]
+        )
+        perm_prompt.display = True
+        perm_prompt.focus()
+
+        # Wait for selection
+        self._permission_response: str | None = None
+        self._permission_event = _aio.Event()
+        self._waiting_permission = True
+
+        await self._permission_event.wait()
+        self._waiting_permission = False
+
+        # Restore: hide permission prompt, show input
+        perm_prompt.display = False
+        input_widget.display = True
+        input_widget.focus()
+
+        response = self._permission_response
+
+        if response == "always":
+            if not hasattr(self, "_always_allow"):
+                self._always_allow: set[str] = set()
+            self._always_allow.add(tool_name)
+            chat.info(f"  Always allowing {tool_name} this session.")
+            return PermissionResult(allowed=True)
+        elif response == "allow":
+            return PermissionResult(allowed=True)
+        else:
+            chat.info("  Denied.")
+            return PermissionResult(allowed=False, reason="User denied permission")
 
     # ── Query loop ────────────────────────────────────────────────────────
 
@@ -986,69 +1124,7 @@ class GrimoireApp(App):
 
         streaming_started = False
 
-        async def permission_callback(tool: Any, tool_input: Any) -> Any:
-            """Prompt the user — swap input box for permission selector."""
-            import asyncio as _aio
-
-            from grimoire.core.tool import PermissionResult
-
-            # Honor "always allow" from earlier in this session
-            if hasattr(self, "_always_allow") and tool.name in self._always_allow:
-                return PermissionResult(allowed=True)
-
-            tool_name = tool.name
-            detail = ""
-            if hasattr(tool_input, "command"):
-                detail = tool_input.command
-            elif hasattr(tool_input, "file_path"):
-                detail = tool_input.file_path
-
-            # Show context in chat
-            if detail:
-                chat.write(chat._text(""))
-                chat.write(chat._text(f"  [dim]{detail}[/]", markup=True))
-
-            # Hide the input, show the permission prompt in its place
-            input_widget = self.query_one("#input", PromptInput)
-            perm_prompt = self.query_one("#perm-prompt", PermissionPrompt)
-
-            input_widget.display = False
-            perm_prompt.set_choices(
-                [
-                    ("allow", f"Yes, allow {tool_name}"),
-                    ("always", f"Yes, allow all {tool_name} this session"),
-                    ("deny", "No, deny"),
-                ]
-            )
-            perm_prompt.display = True
-            perm_prompt.focus()
-
-            # Wait for selection
-            self._permission_response: str | None = None
-            self._permission_event = _aio.Event()
-            self._waiting_permission = True
-
-            await self._permission_event.wait()
-            self._waiting_permission = False
-
-            # Restore: hide permission prompt, show input
-            perm_prompt.display = False
-            input_widget.display = True
-            input_widget.focus()
-
-            response = self._permission_response
-
-            if response == "always":
-                if not hasattr(self, "_always_allow"):
-                    self._always_allow: set[str] = set()
-                self._always_allow.add(tool_name)
-                chat.info(f"  Always allowing {tool_name} this session.")
-                return PermissionResult(allowed=True)
-            elif response == "allow":
-                return PermissionResult(allowed=True)
-            else:
-                chat.info("  Denied.")
-                return PermissionResult(allowed=False, reason="User denied permission")
+        permission_callback = self._permission_callback
 
         async def ask_user_callback(question: str, options: list[dict]) -> str:
             """Show the AskUser prompt and wait for the user's answer."""
@@ -1109,7 +1185,6 @@ class GrimoireApp(App):
         )
 
         text_buffer: list[str] = []
-        pending_reads: list[str] = []  # batch consecutive Read results
 
         def _flush_text() -> None:
             """Finalize streaming text in the chat log."""
@@ -1123,31 +1198,12 @@ class GrimoireApp(App):
                 text_buffer = []
             indicator.hide()
 
-        def _flush_reads() -> None:
-            """Flush batched Read results as a single summary line."""
-            nonlocal pending_reads
-            if not pending_reads:
-                return
-            if len(pending_reads) == 1:
-                chat.write(
-                    Text.from_markup(
-                        f"  [rgb(78,186,101)]●[/] [bold]Read[/bold]({pending_reads[0]})"
-                    )
-                )
-            else:
-                chat.write(
-                    Text.from_markup(
-                        f"  [rgb(78,186,101)]●[/] [bold]Read[/bold] [dim]{len(pending_reads)} files[/dim]"
-                    )
-                )
-            pending_reads = []
-
         try:
             async for event in query(params):
                 match event.type:
                     case "stream":
                         if event.stream_event and event.stream_event.type == "text_delta":
-                            _flush_reads()  # only flush reads when actual text arrives
+                            chat.flush_reads()
                             text = event.stream_event.text or ""
                             if not streaming_started:
                                 streaming_started = True
@@ -1165,21 +1221,12 @@ class GrimoireApp(App):
                         indicator.show_streaming(tool_name)
 
                         if event.tool_result:
-                            # Batch consecutive Read results
-                            if tool_name == "Read" and not event.tool_result.is_error:
-                                inp = event.tool_input or {}
-                                path = inp.get("file_path", "file")
-                                short = path.rsplit("/", 1)[-1] if "/" in path else path
-                                n = len(event.tool_result.content.strip().split("\n"))
-                                pending_reads.append(f"{short} ({n} lines)")
-                            else:
-                                _flush_reads()  # flush any pending reads first
-                                chat.tool_summary(
-                                    tool_name,
-                                    event.tool_input,
-                                    event.tool_result.content,
-                                    event.tool_result.is_error,
-                                )
+                            chat.add_tool_result(
+                                tool_name,
+                                event.tool_input,
+                                event.tool_result.content,
+                                event.tool_result.is_error,
+                            )
 
                         indicator.show_streaming()
 
@@ -1189,7 +1236,7 @@ class GrimoireApp(App):
                         indicator.show_streaming()
 
                     case "done":
-                        _flush_reads()
+                        chat.flush_reads()
                         _flush_text()
                         if event.all_messages is not None:
                             self.messages = event.all_messages

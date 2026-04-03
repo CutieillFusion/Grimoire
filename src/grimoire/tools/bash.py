@@ -21,6 +21,7 @@ class BashInput(BaseModel):
         description="A short description of what this command does",
     )
 
+
 # Commands that are safe to run in read-only / plan mode (allowlist)
 READONLY_COMMANDS = {
     # File listing / inspection

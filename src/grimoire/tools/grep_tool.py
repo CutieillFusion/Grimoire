@@ -124,8 +124,7 @@ class GrepTool(Tool):
             files = [
                 f
                 for f in search_root.glob(glob_pattern)
-                if f.is_file()
-                and not should_ignore_path(f)
+                if f.is_file() and not should_ignore_path(f)
             ]
 
         matches = []

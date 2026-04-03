@@ -26,7 +26,7 @@ async def handle_review(args: str, chat: ChatDisplay, app: GrimoireApp) -> None:
     """Review code changes — current diff or a PR number."""
     from grimoire.core.message import create_user_message
     from grimoire.core.query import QueryParams, query
-    from grimoire.core.tool import ToolRegistry, ToolUseContext
+    from grimoire.core.tool import ToolUseContext
 
     pr_number = args.strip()
 
@@ -83,11 +83,13 @@ async def handle_review(args: str, chat: ChatDisplay, app: GrimoireApp) -> None:
 
     prompt = REVIEW_PROMPT.format(diff_context=diff_context)
 
-    context = ToolUseContext(cwd=app.cwd)
+    context = ToolUseContext(cwd=app.cwd, session_id=app.session_id)
+    system = list(app.system_prompt) if isinstance(app.system_prompt, list) else [app.system_prompt]
+    system.append("You are a senior code reviewer. Be thorough but concise.")
     params = QueryParams(
         messages=[create_user_message(prompt)],
-        system_prompt="You are a senior code reviewer. Be thorough but concise.",
-        tools=ToolRegistry(),
+        system_prompt=system,
+        tools=app.tools,
         provider=app.provider,
         context=context,
         max_turns=1,

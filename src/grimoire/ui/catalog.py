@@ -64,6 +64,7 @@ STORIES: list[tuple[str, str, str]] = [
     # AskUserPrompt
     ("askuser-basic", "AskUserPrompt", "3-Choice Question"),
     ("askuser-highlighted", "AskUserPrompt", "Second Highlighted"),
+    ("askuser-other", "AskUserPrompt", "Other (free text)"),
 ]
 
 
@@ -180,7 +181,10 @@ def setup_story(story_id: str, container: StoryContainer) -> None:
             prompt.set_question(
                 "What kind of refactor would you like?",
                 [
-                    {"label": "Extract helper functions", "description": "Pull repeated logic into helpers"},
+                    {
+                        "label": "Extract helper functions",
+                        "description": "Pull repeated logic into helpers",
+                    },
                     {"label": "Rename variables", "description": "Improve naming conventions"},
                     {"label": "Split into modules", "description": "Break into separate files"},
                 ],
@@ -302,6 +306,20 @@ def setup_story(story_id: str, container: StoryContainer) -> None:
             )
             opts = prompt.query_one("#askuser-options")
             opts.highlighted = 1
+
+        case "askuser-other":
+            prompt = container.query_one(AskUserPrompt)
+            prompt.set_question(
+                "What would you like to do?",
+                [
+                    {"label": "Option A", "description": "First choice"},
+                    {"label": "Option B", "description": "Second choice"},
+                ],
+            )
+            # Simulate inline freetext mode on the Other row
+            prompt._in_freetext = True
+            prompt._freetext_buffer = "I have a different idea..."
+            prompt._refresh_other_label()
 
 
 def _make_widget(story_id: str) -> list:

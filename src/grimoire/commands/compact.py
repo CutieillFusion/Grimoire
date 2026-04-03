@@ -24,7 +24,7 @@ async def handle_compact(args: str, chat: ChatDisplay, app: GrimoireApp) -> None
     """Summarize conversation and replace history with summary."""
     from grimoire.core.message import create_user_message
     from grimoire.core.query import QueryParams, query
-    from grimoire.core.tool import ToolRegistry, ToolUseContext
+    from grimoire.core.tool import ToolUseContext
 
     if len(app.messages) < 2:
         chat.info("Nothing to compact — conversation is too short.")
@@ -33,14 +33,16 @@ async def handle_compact(args: str, chat: ChatDisplay, app: GrimoireApp) -> None
     msg_count = len(app.messages)
     chat.info(f"Compacting {msg_count} messages...")
 
-    # Run a summarization query with no tools
-    context = ToolUseContext(cwd=app.cwd)
+    # Run a summarization query
+    context = ToolUseContext(cwd=app.cwd, session_id=app.session_id)
     summary_messages = list(app.messages) + [create_user_message(COMPACT_PROMPT)]
+    system = list(app.system_prompt) if isinstance(app.system_prompt, list) else [app.system_prompt]
+    system.append("You are a conversation summarizer. Produce a concise structured summary.")
 
     params = QueryParams(
         messages=summary_messages,
-        system_prompt="You are a conversation summarizer. Produce a concise structured summary.",
-        tools=ToolRegistry(),
+        system_prompt=system,
+        tools=app.tools,
         provider=app.provider,
         context=context,
         max_turns=1,

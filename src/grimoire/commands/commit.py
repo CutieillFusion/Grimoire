@@ -30,7 +30,7 @@ async def handle_commit(args: str, chat: ChatDisplay, app: GrimoireApp) -> None:
     from grimoire.constants.identity import ATTRIBUTION_LINE
     from grimoire.core.message import create_user_message
     from grimoire.core.query import QueryParams, query
-    from grimoire.core.tool import ToolRegistry, ToolUseContext
+    from grimoire.core.tool import ToolUseContext
 
     # Gather git info
     try:
@@ -77,11 +77,15 @@ async def handle_commit(args: str, chat: ChatDisplay, app: GrimoireApp) -> None:
     prompt = COMMIT_PROMPT.format(status=status.stdout, diff=diff_text)
 
     # Ask the LLM for a commit message
-    context = ToolUseContext(cwd=app.cwd)
+    context = ToolUseContext(cwd=app.cwd, session_id=app.session_id)
+    system = list(app.system_prompt) if isinstance(app.system_prompt, list) else [app.system_prompt]
+    system.append(
+        "You are a git commit message generator. Output ONLY the commit message text, nothing else."
+    )
     params = QueryParams(
         messages=[create_user_message(prompt)],
-        system_prompt="You are a git commit message generator. Output only the commit message.",
-        tools=ToolRegistry(),
+        system_prompt=system,
+        tools=app.tools,
         provider=app.provider,
         context=context,
         max_turns=1,

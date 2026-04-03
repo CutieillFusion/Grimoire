@@ -61,8 +61,10 @@ def main(
     from grimoire.constants.prompts import build_system_prompt, get_environment_info
     from grimoire.providers.anthropic import create_anthropic_provider
 
+    from grimoire.constants.models import resolve_model
+
     cwd = os.getcwd()
-    selected_model = model or os.environ.get("GRIM_MODEL", DEFAULT_MODEL)
+    selected_model = resolve_model(model or os.environ.get("GRIM_MODEL", DEFAULT_MODEL))
 
     # Resolve auth (env var API key → OAuth Bearer token → error)
     from grimoire.services.oauth import resolve_auth
