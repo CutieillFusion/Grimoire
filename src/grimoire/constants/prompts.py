@@ -54,6 +54,8 @@ TOOL_USAGE_SECTION = """\
 - Use SymbolSearch to find functions, classes, and methods by name or file location
 - Use GetSnippet to retrieve source code for a specific symbol found via SymbolSearch
 - Use ArchOverview to get a high-level summary of the project structure
+- Use the Diagnostics tool to check for compiler/linter errors and warnings from language servers
+- After Edit and Write operations, diagnostics are automatically appended to the result when language servers are available
 """
 
 TONE_SECTION = """\

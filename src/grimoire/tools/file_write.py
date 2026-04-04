@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from grimoire.core.tool import Tool, ToolResult, ToolUseContext
+from grimoire.tools._lsp_helpers import append_diagnostics
 from grimoire.tools._path import resolve_file_path
 
 
@@ -31,9 +32,9 @@ class FileWriteTool(Tool):
 
             size = len(tool_input.content)
             lines = tool_input.content.count("\n") + 1
-            return ToolResult(
-                content=f"Successfully wrote {size} bytes ({lines} lines) to {file_path}"
-            )
+            base_msg = f"Successfully wrote {size} bytes ({lines} lines) to {file_path}"
+            content = await append_diagnostics(str(file_path), context, base_msg)
+            return ToolResult(content=content)
         except PermissionError:
             return ToolResult(content=f"Permission denied: {file_path}", is_error=True)
         except Exception as e:

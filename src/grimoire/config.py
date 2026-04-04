@@ -17,6 +17,13 @@ from grimoire.constants.identity import (
 from grimoire.constants.limits import DEFAULT_MODEL
 
 
+class LspServerConfig(BaseModel):
+    """Configuration for a single LSP server."""
+
+    command: str | list[str] = ""
+    enabled: bool = True
+
+
 class GrimoireSettings(BaseModel):
     """Grimoire configuration settings."""
 
@@ -25,6 +32,9 @@ class GrimoireSettings(BaseModel):
     auto_compact: bool = True
     theme: str = "dark"
     max_output_tokens: int = 16_384
+    lsp_enabled: bool = True
+    lsp_diagnostics_timeout: float = 5.0
+    lsp: dict[str, LspServerConfig] = {}
 
 
 def load_settings(cwd: str | None = None) -> GrimoireSettings:

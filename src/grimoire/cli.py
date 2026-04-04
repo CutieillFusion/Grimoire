@@ -97,6 +97,26 @@ def main(
 
     tools = create_tool_registry()
 
+    # Create LSP manager if enabled
+    from grimoire.config import load_settings
+
+    settings = load_settings(cwd)
+    lsp_manager = None
+    if settings.lsp_enabled:
+        from grimoire.services.lsp_manager import LspManager
+
+        lsp_overrides: dict = {}
+        for lang, server_config in settings.lsp.items():
+            if not server_config.enabled:
+                lsp_overrides[lang] = {"enabled": False}
+            elif server_config.command:
+                cmd = server_config.command
+                if isinstance(cmd, str):
+                    cmd = cmd.split()
+                lsp_overrides[lang] = {"command": cmd}
+
+        lsp_manager = LspManager(cwd=cwd, config_overrides=lsp_overrides)
+
     if prompt:
         # Non-interactive mode: run a single prompt and exit
         from grimoire.core.message import create_user_message
@@ -104,19 +124,25 @@ def main(
         from grimoire.core.tool import ToolUseContext
 
         async def run_once() -> None:
-            context = ToolUseContext(cwd=cwd)
-            params = QueryParams(
-                messages=[create_user_message(prompt)],
-                system_prompt=system_prompt,
-                tools=tools,
-                provider=provider,
-                context=context,
-            )
-            async for event in query(params):
-                if event.stream_event and event.stream_event.type == "text_delta":
-                    text = event.stream_event.text or ""
-                    print(text, end="", flush=True)
-            print()
+            if lsp_manager:
+                await lsp_manager.start()
+            try:
+                context = ToolUseContext(cwd=cwd, lsp_manager=lsp_manager)
+                params = QueryParams(
+                    messages=[create_user_message(prompt)],
+                    system_prompt=system_prompt,
+                    tools=tools,
+                    provider=provider,
+                    context=context,
+                )
+                async for event in query(params):
+                    if event.stream_event and event.stream_event.type == "text_delta":
+                        text = event.stream_event.text or ""
+                        print(text, end="", flush=True)
+                print()
+            finally:
+                if lsp_manager:
+                    await lsp_manager.stop()
 
         asyncio.run(run_once())
     else:
@@ -128,6 +154,7 @@ def main(
             tools=tools,
             system_prompt=system_prompt,
             cwd=cwd,
+            lsp_manager=lsp_manager,
         )
 
         # Apply permission mode from CLI flag or config

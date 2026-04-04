@@ -11,6 +11,7 @@ def create_command_registry() -> CommandRegistry:
     from grimoire.commands.cost import handle_cost
     from grimoire.commands.diff import handle_diff
     from grimoire.commands.init_cmd import handle_init
+    from grimoire.commands.lsp import handle_lsp
     from grimoire.commands.model import handle_model
     from grimoire.commands.pair import handle_pair
     from grimoire.commands.plan import handle_plan
@@ -29,6 +30,7 @@ def create_command_registry() -> CommandRegistry:
         "review", "Code review of changes or a PR (usage: /review [pr#])", handle_review
     )
     registry.register("init", "Generate a GRIMOIRE.md for this project", handle_init)
+    registry.register("lsp", "Show LSP language server status", handle_lsp)
     registry.register("context", "Show context window token usage", handle_context)
     registry.register("cost", "Show session cost and token usage", handle_cost)
     registry.register("pair", "Enter/exit pair mode (read-only investigation)", handle_pair)

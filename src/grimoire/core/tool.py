@@ -81,6 +81,7 @@ class ToolUseContext:
         session_id: str | None = None,
         ask_user_callback: Any | None = None,
         mode_change_callback: Any | None = None,
+        lsp_manager: Any | None = None,
     ):
         self.cwd = cwd
         self.debug = debug
@@ -89,6 +90,7 @@ class ToolUseContext:
         self.session_id = session_id
         self.ask_user_callback = ask_user_callback
         self.mode_change_callback = mode_change_callback
+        self.lsp_manager = lsp_manager
 
 
 class ToolRegistry:

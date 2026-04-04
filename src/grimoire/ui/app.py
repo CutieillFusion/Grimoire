@@ -897,6 +897,7 @@ class GrimoireApp(App):
         tools: ToolRegistry,
         system_prompt: str | list[str],
         cwd: str,
+        lsp_manager: Any | None = None,
         **kwargs: Any,
     ):
         super().__init__(**kwargs)
@@ -904,6 +905,7 @@ class GrimoireApp(App):
         self.tools = tools
         self.system_prompt = system_prompt
         self.cwd = cwd
+        self.lsp_manager = lsp_manager
         self.messages: list[Message] = []
         self._streaming = False
         self._last_ctrl_c: float = 0.0
@@ -993,6 +995,10 @@ class GrimoireApp(App):
         # Start usage gradient poller
         self._start_usage_poller()
 
+        # Start LSP servers in background (non-blocking)
+        if self.lsp_manager:
+            self._start_lsp()
+
     def _start_usage_poller(self) -> None:
         """Start polling API usage to update the gradient border fill."""
         from grimoire.services.usage_poller import UsagePoller
@@ -1007,9 +1013,30 @@ class GrimoireApp(App):
         self._usage_poller = UsagePoller(on_change=on_ratio_change)
         self._usage_poller.start()
 
+    @work(thread=False)
+    async def _start_lsp(self) -> None:
+        """Start LSP servers in background. Failures are non-fatal."""
+        try:
+            await self.lsp_manager.start()
+        except Exception:
+            pass
+
     def on_unmount(self) -> None:
         if hasattr(self, "_usage_poller"):
             self._usage_poller.stop()
+
+        # Stop LSP servers
+        if self.lsp_manager:
+            import asyncio
+
+            try:
+                loop = asyncio.get_event_loop()
+                if loop.is_running():
+                    loop.create_task(self.lsp_manager.stop())
+                else:
+                    loop.run_until_complete(self.lsp_manager.stop())
+            except Exception:
+                pass
 
     # ── Input change → show/hide dropdown ─────────────────────────────────
 
@@ -1629,6 +1656,7 @@ class GrimoireApp(App):
             permission_mode=self.permission_mode,
             permission_callback=self._permission_callback,
             session_id=self.session_id,
+            lsp_manager=self.lsp_manager,
         )
 
         # Check permissions
@@ -1843,6 +1871,7 @@ class GrimoireApp(App):
             ask_user_callback=ask_user_callback,
             session_id=self.session_id,
             mode_change_callback=mode_change_callback,
+            lsp_manager=self.lsp_manager,
         )
 
         # Build system prompt — inject mode-specific instructions if active

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from grimoire.core.tool import Tool, ToolResult, ToolUseContext
+from grimoire.tools._lsp_helpers import append_diagnostics
 from grimoire.tools._path import resolve_file_path
 
 
@@ -72,6 +73,6 @@ class FileEditTool(Tool):
             return ToolResult(content=f"Error writing file: {e}", is_error=True)
 
         replacements = count if tool_input.replace_all else 1
-        return ToolResult(
-            content=f"Successfully edited {file_path} ({replacements} replacement{'s' if replacements > 1 else ''})"
-        )
+        base_msg = f"Successfully edited {file_path} ({replacements} replacement{'s' if replacements > 1 else ''})"
+        content = await append_diagnostics(str(file_path), context, base_msg)
+        return ToolResult(content=content)

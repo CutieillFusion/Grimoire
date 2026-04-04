@@ -30,6 +30,7 @@ dev = [
     "pytest>=8.2,<9",
     "pytest-asyncio>=0.23",
     "pytest-textual-snapshot>=1.0",
+    "pyright>=1.1",
     "ruff>=0.5.0",
     "textual-dev>=1.0",
 ]
