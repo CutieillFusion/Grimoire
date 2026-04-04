@@ -119,18 +119,58 @@ def main(
 
     if prompt:
         # Non-interactive mode: run a single prompt and exit
+        from grimoire.agents import create_agent_registry
         from grimoire.core.message import create_user_message
         from grimoire.core.query import QueryParams, query
         from grimoire.core.tool import ToolUseContext
+
+        agent_registry = create_agent_registry(cwd=cwd)
+
+        from grimoire.skills import create_skill_registry
+
+        skill_registry = create_skill_registry(cwd=cwd)
 
         async def run_once() -> None:
             if lsp_manager:
                 await lsp_manager.start()
             try:
                 context = ToolUseContext(cwd=cwd, lsp_manager=lsp_manager)
+
+                from grimoire.tools.agent import AgentTool
+
+                agent_tool = tools.get("Agent")
+                if isinstance(agent_tool, AgentTool):
+                    agent_tool.configure(
+                        agent_registry=agent_registry,
+                        parent_provider=provider,
+                        parent_tools=tools,
+                        parent_context=context,
+                    )
+
+                # Add skill listing to system prompt
+                skill_listing = skill_registry.available_descriptions()
+
+                from grimoire.tools.skill import SkillTool
+
+                skill_tool = tools.get("Skill")
+                if isinstance(skill_tool, SkillTool):
+                    skill_tool.configure(
+                        skill_registry=skill_registry, skills_desc=skill_listing
+                    )
+                active_prompt: str | list[str] = system_prompt
+                if skill_listing:
+                    if isinstance(system_prompt, list):
+                        active_prompt = list(system_prompt)
+                    else:
+                        active_prompt = [system_prompt]
+                    active_prompt.append(
+                        f"<system-reminder>\nAvailable skills for the Skill tool:\n"
+                        f"{skill_listing}\n</system-reminder>"
+                    )
+
                 params = QueryParams(
                     messages=[create_user_message(prompt)],
-                    system_prompt=system_prompt,
+                    system_prompt=active_prompt,
                     tools=tools,
                     provider=provider,
                     context=context,

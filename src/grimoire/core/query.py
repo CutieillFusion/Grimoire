@@ -22,6 +22,7 @@ from grimoire.core.message import (
     ToolUseBlock,
     Usage,
     create_tool_result_message,
+    create_user_message,
     extract_tool_uses,
     messages_to_api_format,
 )
@@ -80,6 +81,9 @@ async def query(params: QueryParams) -> AsyncGenerator[QueryEvent]:
     Loops until the assistant responds without requesting tools,
     or max_turns is reached.
     """
+    from grimoire.agents.runner import drain_notifications
+    from grimoire.services.compact import should_auto_compact
+
     state = QueryState(messages=list(params.messages))
 
     while state.turn_count < params.max_turns:
@@ -213,6 +217,7 @@ async def query(params: QueryParams) -> AsyncGenerator[QueryEvent]:
                 state.messages.append(
                     create_tool_result_message(tool_use.id, result.content, result.is_error)
                 )
+                _inject_skill_content(result, state)
 
         # Run write tools serially
         for tool_use in write_tools:
@@ -227,9 +232,15 @@ async def query(params: QueryParams) -> AsyncGenerator[QueryEvent]:
             state.messages.append(
                 create_tool_result_message(tool_use.id, result.content, result.is_error)
             )
+            _inject_skill_content(result, state)
 
-        # Check if auto-compaction is needed
-        from grimoire.services.compact import should_auto_compact
+        notifications = drain_notifications()
+        if notifications:
+            batched = "\n\n".join(
+                f"<agent-notification>\n{n}\n</agent-notification>"
+                for n in notifications
+            )
+            state.messages.append(create_user_message(batched))
 
         if should_auto_compact(state.messages):
             yield QueryEvent(
@@ -292,3 +303,17 @@ async def _execute_tool(
 
     except Exception as e:
         return ToolResult(content=f"Error executing {tool_use.name}: {e}", is_error=True)
+
+
+def _inject_skill_content(result: ToolResult, state: QueryState) -> None:
+    """If a tool result carries skill injection metadata, append the skill
+    content as a user message so the LLM sees it on the next turn."""
+    if not result.metadata or "skill_inject" not in result.metadata:
+        return
+    skill_content = result.metadata["skill_inject"]
+    skill_name = result.metadata.get("skill_name", "unknown")
+    tagged = (
+        f"<skill-name>{skill_name}</skill-name>\n"
+        f"<skill-content>\n{skill_content}\n</skill-content>"
+    )
+    state.messages.append(create_user_message(tagged))

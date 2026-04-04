@@ -15,14 +15,11 @@ async def handle_model(args: str, chat: ChatDisplay, app: GrimoireApp) -> None:
     model_name = args.strip()
 
     if not model_name:
-        chat.info(f"Current model: {display_name(app.provider.model)} ({app.provider.model})")
-        chat.info("Available models:")
-        for m in known_models():
-            aliases = ", ".join(m.aliases)
-            current = " ← current" if m.api_id == app.provider.model else ""
-            chat.info(f"  {m.display_name} ({aliases}){current}")
-        chat.info("Usage: /model <name or alias>")
-        return
+        # Interactive picker
+        selected = await app.show_model_picker()
+        if not selected:
+            return
+        model_name = selected
 
     resolved = resolve_model(model_name)
     old_display = display_name(app.provider.model)

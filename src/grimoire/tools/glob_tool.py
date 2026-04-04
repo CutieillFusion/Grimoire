@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from grimoire.core.tool import Tool, ToolResult, ToolUseContext
+from grimoire.core.tool import Tool, ToolResult, ToolSummary, ToolUseContext
 from grimoire.tools._path import resolve_file_path, should_ignore_path
 
 MAX_RESULTS = 100
@@ -31,6 +32,11 @@ class GlobTool(Tool):
     input_schema = GlobInput
     is_read_only = True
     is_concurrency_safe = True
+
+    def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
+        lines = result.strip().split("\n") if result else []
+        first = lines[0] if lines else "Glob search"
+        return ToolSummary(label="Glob", detail=first)
 
     async def call(self, tool_input: GlobInput, context: ToolUseContext) -> ToolResult:
         if tool_input.path:

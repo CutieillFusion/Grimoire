@@ -22,10 +22,10 @@ MODELS = [
 
 
 def resolve_model(name: str) -> str:
-    """Resolve an alias or ID to an API ID. Returns input unchanged if not recognized."""
+    """Resolve an alias, display name, or ID to an API ID. Returns input unchanged if not recognized."""
     lower = name.lower()
     for m in MODELS:
-        if lower == m.api_id or lower in m.aliases:
+        if lower == m.api_id or lower in m.aliases or lower == m.display_name.lower():
             return m.api_id
     return name
 

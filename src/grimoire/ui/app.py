@@ -151,128 +151,32 @@ class ChatDisplay(RichLog):
         tool_input: dict[str, Any] | None,
         result_content: str,
         is_error: bool = False,
+        tool: Any | None = None,
     ) -> None:
-        """Render a tool summary, Claude Code style."""
+        """Render a tool summary using the tool's format_summary method."""
+        from grimoire.core.tool import ToolSummary
+
         status_color = "rgb(255,107,128)" if is_error else "rgb(78,186,101)"
-        dot = "●"
-        inp = tool_input or {}
-        result_lines = result_content.strip().split("\n") if result_content else []
-        max_preview = 4
 
-        match tool_name:
-            case "Bash":
-                cmd = inp.get("command", "")
-                if len(cmd) > 80:
-                    cmd = cmd[:77] + "..."
-                self.write(Text.from_markup(f"  [{status_color}]{dot}[/] [bold]Bash[/bold]({cmd})"))
-                if is_error and result_content.strip() or result_content.strip():
-                    self.write(
-                        Text.from_markup(f"  [dim]{RESPONSE_GUTTER}  {result_lines[0][:120]}[/dim]")
-                    )
-                    for line in result_lines[1:max_preview]:
-                        display = line[:120] + "..." if len(line) > 120 else line
-                        self.write(Text.from_markup(f"     [dim]{display}[/dim]"))
-                    remaining = len(result_lines) - max_preview
-                    if remaining > 0:
-                        self.write(Text.from_markup(f"     [dim]… +{remaining} lines[/dim]"))
+        if tool:
+            summary = tool.format_summary(tool_input or {}, result_content, is_error)
+        else:
+            summary = ToolSummary(label=tool_name)
 
-            case "Read":
-                path = inp.get("file_path", "file")
-                short = path.rsplit("/", 1)[-1] if "/" in path else path
-                n = len(result_lines)
-                self.write(
-                    Text.from_markup(
-                        f"  [{status_color}]{dot}[/] [bold]Read[/bold]({short}) [dim]{n} lines[/dim]"
-                    )
-                )
+        # Header line: ● Label detail
+        header = f"  [{status_color}]{ASSISTANT_DOT}[/] [bold]{summary.label}[/bold]"
+        if summary.detail:
+            header += f" [dim]{summary.detail}[/dim]"
+        self.write(Text.from_markup(header))
 
-            case "Write":
-                path = inp.get("file_path", "file")
-                short = path.rsplit("/", 1)[-1] if "/" in path else path
-                content = inp.get("content", "")
-                n = content.count("\n") + 1
-                self.write(
-                    Text.from_markup(
-                        f"  [{status_color}]{dot}[/] [bold]Write[/bold]({short}) [dim]{n} lines[/dim]"
-                    )
-                )
+        # Preview lines
+        for line in summary.preview_lines:
+            display = line[:120] + "..." if len(line) > 120 else line
+            self.write(Text.from_markup(f"  [dim]{RESPONSE_GUTTER}  {display}[/dim]"))
 
-            case "Edit":
-                path = inp.get("file_path", "file")
-                short = path.rsplit("/", 1)[-1] if "/" in path else path
-                self.write(
-                    Text.from_markup(f"  [{status_color}]{dot}[/] [bold]Update[/bold]({short})")
-                )
-                if result_content and not is_error:
-                    self.write(
-                        Text.from_markup(f"  [dim]{RESPONSE_GUTTER}  {result_lines[0][:120]}[/dim]")
-                    )
-                    for line in result_lines[1:max_preview]:
-                        display = line[:120] + "..." if len(line) > 120 else line
-                        self.write(Text.from_markup(f"     [dim]{display}[/dim]"))
-                    remaining = len(result_lines) - max_preview
-                    if remaining > 0:
-                        self.write(Text.from_markup(f"     [dim]… +{remaining} lines[/dim]"))
-
-            case "Glob":
-                first_line = result_lines[0] if result_lines else "Glob search"
-                self.write(
-                    Text.from_markup(
-                        f"  [{status_color}]{dot}[/] [bold]Glob[/bold] [dim]{first_line}[/dim]"
-                    )
-                )
-
-            case "Grep":
-                first_line = result_lines[0] if result_lines else "Grep search"
-                self.write(
-                    Text.from_markup(
-                        f"  [{status_color}]{dot}[/] [bold]Grep[/bold] [dim]{first_line}[/dim]"
-                    )
-                )
-
-            case "WebSearch":
-                q = inp.get("query", "")[:60]
-                first_line = result_lines[0] if result_lines else ""
-                self.write(
-                    Text.from_markup(
-                        f"  [{status_color}]{dot}[/] [bold]WebSearch[/bold]({q}) [dim]{first_line}[/dim]"
-                    )
-                )
-
-            case "WebFetch":
-                url = inp.get("url", "")
-                try:
-                    domain = url.split("/")[2][:40]
-                except (IndexError, AttributeError):
-                    domain = url[:40]
-                self.write(
-                    Text.from_markup(
-                        f"  [{status_color}]{dot}[/] [bold]WebFetch[/bold]({domain})"
-                    )
-                )
-
-            case "TaskCreate" | "TaskUpdate" | "TaskGet":
-                first_line = result_lines[0] if result_lines else tool_name
-                self.write(
-                    Text.from_markup(
-                        f"  [{status_color}]{dot}[/] [bold]{tool_name}[/bold] [dim]{first_line}[/dim]"
-                    )
-                )
-
-            case "TaskList":
-                first_line = result_lines[0] if result_lines else "TaskList"
-                self.write(
-                    Text.from_markup(
-                        f"  [{status_color}]{dot}[/] [bold]TaskList[/bold] [dim]{first_line}[/dim]"
-                    )
-                )
-
-            case _:
-                self.write(Text.from_markup(f"  [{status_color}]{dot}[/] [bold]{tool_name}[/bold]"))
-
-        # For errors on non-Bash tools, show error detail
-        if is_error and tool_name != "Bash" and result_content.strip():
-            for line in result_lines[:5]:
+        # Error detail (when the tool didn't produce its own preview)
+        if is_error and not summary.preview_lines and result_content.strip():
+            for line in result_content.strip().split("\n")[:5]:
                 display = line[:120] + "..." if len(line) > 120 else line
                 self.write(Text.from_markup(f"  [dim]{RESPONSE_GUTTER}  {display}[/dim]"))
 
@@ -282,6 +186,8 @@ class ChatDisplay(RichLog):
         tool_input: dict[str, Any] | None,
         result_content: str,
         is_error: bool = False,
+        metadata: dict[str, Any] | None = None,
+        tool: Any | None = None,
     ) -> None:
         """Render a tool result, batching consecutive Reads with a live counter."""
         if tool_name == "Read" and not is_error:
@@ -291,9 +197,12 @@ class ChatDisplay(RichLog):
             lines = result_content.strip().split("\n") if result_content else []
             self._pending_reads.append(f"{short} ({len(lines)} lines)")
             self._update_read_counter()
+        elif tool_name == "Agent" and metadata:
+            self.flush_reads()
+            self._render_agent_result(metadata, result_content, is_error)
         else:
             self.flush_reads()
-            self.tool_summary(tool_name, tool_input, result_content, is_error)
+            self.tool_summary(tool_name, tool_input, result_content, is_error, tool=tool)
 
     def _update_read_counter(self) -> None:
         """Update the Read counter line in-place."""
@@ -319,6 +228,112 @@ class ChatDisplay(RichLog):
         if self._pending_reads:
             self._pending_reads = []
         self._read_marker = None
+
+    # ── Agent result rendering ───────────────────────────────────────────
+
+    def _render_agent_result(
+        self,
+        metadata: dict[str, Any],
+        result_content: str,
+        is_error: bool,
+    ) -> None:
+        """Render a sub-agent result — inline for single, tree for batched."""
+        agent_type = metadata.get("agent_type", "")
+
+        if agent_type == "async_launch":
+            # Background agent launched — simple inline
+            desc = metadata.get("description", "agent")
+            agent_id = metadata.get("agent_id", "")
+            self.write(Text.from_markup(
+                f"  [rgb(100,180,255)]{ASSISTANT_DOT}[/] [bold]Agent[/bold]({desc}) "
+                f"[dim]launched in background · {agent_id}[/dim]"
+            ))
+            return
+
+        if agent_type == "sync_complete":
+            # Completed sync agent — inline compact format
+            desc = metadata.get("description", metadata.get("agent_name", "agent"))
+            tool_uses = metadata.get("tool_uses", 0)
+            total_tokens = metadata.get("total_tokens", 0)
+            duration = metadata.get("duration_seconds", 0)
+
+            from grimoire.agents.runner import fmt_tokens
+            tokens_str = fmt_tokens(total_tokens)
+            status_color = "rgb(255,107,128)" if is_error else "rgb(78,186,101)"
+
+            self.write(Text.from_markup(
+                f"  [{status_color}]{ASSISTANT_DOT}[/] [bold]Agent[/bold]({desc}) "
+                f"[dim]{tool_uses} tool uses · {tokens_str} tokens · {duration:.1f}s[/dim]"
+            ))
+
+            # Show first line of result as preview
+            text = metadata.get("text", result_content)
+            if text:
+                first_line = text.strip().split("\n")[0][:120]
+                self.write(Text.from_markup(
+                    f"  [dim]{RESPONSE_GUTTER}  {first_line}[/dim]"
+                ))
+            return
+
+        # Fallback for unknown agent types
+        self.tool_summary("Agent", None, result_content, is_error)
+
+    def render_agent_tree(self, results: list[dict[str, Any]]) -> None:
+        """Render a tree of multiple agent results (for batched concurrent agents).
+
+        Each item in results should be metadata dict from an AgentResult.
+        """
+        done = sum(1 for r in results if r.get("status") == "done")
+        failed = sum(1 for r in results if r.get("status") == "failed")
+        running = len(results) - done - failed
+
+        # Header
+        parts = []
+        if running:
+            parts.append(f"{running} agent{'s' if running != 1 else ''} running")
+        if done:
+            parts.append(f"{done} finished")
+        if failed:
+            parts.append(f"{failed} failed")
+        header = ", ".join(parts)
+
+        self.write(Text.from_markup(f"  {ASSISTANT_DOT} {header}"))
+
+        from grimoire.agents.runner import fmt_tokens
+
+        for i, r in enumerate(results):
+            is_last = i == len(results) - 1
+            branch = "└─" if is_last else "├─"
+            gutter = "   " if is_last else "│  "
+
+            desc = r.get("description", r.get("agent_name", "agent"))
+            tool_uses = r.get("tool_uses", 0)
+            total_tokens = r.get("total_tokens", 0)
+            duration = r.get("duration_seconds", 0)
+            status = r.get("status", "done")
+
+            tokens_str = fmt_tokens(total_tokens)
+
+            # Agent row
+            self.write(Text.from_markup(
+                f"   {branch} {desc} · {tool_uses} tool uses · "
+                f"{tokens_str} tokens · {duration:.1f}s"
+            ))
+
+            # Status row
+            if status == "done":
+                self.write(Text.from_markup(
+                    f"   {gutter}{RESPONSE_GUTTER}  [dim]Done[/dim]"
+                ))
+            elif status == "failed":
+                error = r.get("error", "Unknown error")
+                self.write(Text.from_markup(
+                    f"   {gutter}{RESPONSE_GUTTER}  [rgb(255,107,128)]Failed: {error}[/]"
+                ))
+            elif status == "running":
+                self.write(Text.from_markup(
+                    f"   {gutter}{RESPONSE_GUTTER}  [dim]Running...[/dim]"
+                ))
 
     def info(self, text: str) -> None:
         self.write(Text.from_markup(f"[dim]{text}[/dim]"))
@@ -910,6 +925,16 @@ class GrimoireApp(App):
         self._streaming = False
         self._last_ctrl_c: float = 0.0
 
+        # Agent registry for sub-agent system
+        from grimoire.agents import create_agent_registry
+
+        self.agent_registry = create_agent_registry(cwd=cwd)
+
+        # Skill registry for inline prompt injection
+        from grimoire.skills import create_skill_registry
+
+        self.skill_registry = create_skill_registry(cwd=cwd)
+
         # Permission mode
         from grimoire.core.permission import PermissionMode
 
@@ -1025,18 +1050,14 @@ class GrimoireApp(App):
         if hasattr(self, "_usage_poller"):
             self._usage_poller.stop()
 
-        # Stop LSP servers
+    async def _shutdown(self) -> None:
+        """Gracefully stop LSP servers before Textual tears down the event loop."""
         if self.lsp_manager:
-            import asyncio
-
             try:
-                loop = asyncio.get_event_loop()
-                if loop.is_running():
-                    loop.create_task(self.lsp_manager.stop())
-                else:
-                    loop.run_until_complete(self.lsp_manager.stop())
+                await self.lsp_manager.stop()
             except Exception:
                 pass
+        await super()._shutdown()
 
     # ── Input change → show/hide dropdown ─────────────────────────────────
 
@@ -1463,6 +1484,62 @@ class GrimoireApp(App):
                 return s.session_id
 
         return None
+
+    async def show_model_picker(self) -> str | None:
+        """Show an interactive model picker. Returns model alias or None."""
+        import asyncio as _aio
+
+        from grimoire.constants.models import display_name, known_models
+
+        chat = self.query_one("#chat", ChatDisplay)
+        input_widget = self.query_one("#input", PromptInput)
+        askuser_prompt = self.query_one("#askuser-prompt", AskUserPrompt)
+
+        current_model = self.provider.model
+        models = known_models()
+
+        options: list[dict[str, str]] = []
+        alias_map: dict[str, str] = {}  # label -> first alias
+        for m in models:
+            marker = " (current)" if m.api_id == current_model else ""
+            label = f"{m.display_name}{marker}"
+            alias = m.aliases[0] if m.aliases else m.api_id
+            options.append({"label": label, "description": alias})
+            alias_map[label] = alias
+
+        chat.write(Text(""))
+        current_display = display_name(current_model)
+        chat.write(Text.from_markup(
+            f"  [bold]Select a model[/bold] [dim](current: {current_display})[/dim]"
+        ))
+
+        input_widget.display = False
+        askuser_prompt.set_question("Select a model:", options)
+        askuser_prompt.display = True
+        askuser_prompt.activate()
+
+        self._askuser_response: str | None = None
+        self._askuser_event = _aio.Event()
+        self._waiting_askuser = True
+
+        try:
+            await self._askuser_event.wait()
+        finally:
+            self._waiting_askuser = False
+            askuser_prompt.display = False
+            input_widget.display = True
+            input_widget.focus()
+
+        answer = self._askuser_response
+        if not answer or answer == "User declined to answer":
+            return None
+
+        # Match from option labels
+        if answer in alias_map:
+            return alias_map[answer]
+
+        # Free-text: pass through as model name/alias
+        return answer.strip() or None
 
     async def show_tool_picker(self, tools: list) -> str | None:
         """Show an interactive tool picker. Returns tool name or None."""
@@ -1899,7 +1976,43 @@ class GrimoireApp(App):
                 continue
             if tool.name == "ExitPlanMode" and self.permission_mode != PermissionMode.PLAN:
                 continue
+            # Exclude Agent tool in read-only modes
+            if tool.name == "Agent" and self.permission_mode in (
+                PermissionMode.PLAN, PermissionMode.PAIR,
+            ):
+                continue
             active_tools.register(tool)
+
+        # Configure the Agent tool with runtime dependencies
+        agent_tool = active_tools.get("Agent")
+        if agent_tool:
+            from grimoire.tools.agent import AgentTool
+
+            if isinstance(agent_tool, AgentTool):
+                agent_tool.configure(
+                    agent_registry=self.agent_registry,
+                    parent_provider=self.provider,
+                    parent_tools=active_tools,
+                    parent_context=context,
+                )
+
+        # Configure the Skill tool with the skill registry
+        skill_listing = self.skill_registry.available_descriptions()
+        skill_tool = active_tools.get("Skill")
+        if skill_tool:
+            from grimoire.tools.skill import SkillTool
+
+            if isinstance(skill_tool, SkillTool):
+                skill_tool.configure(
+                    skill_registry=self.skill_registry, skills_desc=skill_listing
+                )
+
+        # Add skill listing to system prompt if skills are available
+        if skill_listing:
+            system_prompt.append(
+                f"<system-reminder>\nAvailable skills for the Skill tool:\n"
+                f"{skill_listing}\n</system-reminder>"
+            )
 
         params = QueryParams(
             messages=list(self.messages),
@@ -1951,6 +2064,8 @@ class GrimoireApp(App):
                                 event.tool_input,
                                 event.tool_result.content,
                                 event.tool_result.is_error,
+                                metadata=event.tool_result.metadata,
+                                tool=active_tools.get(tool_name),
                             )
 
                         indicator.show_streaming()

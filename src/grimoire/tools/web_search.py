@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from grimoire.constants.limits import MAX_TOOL_RESULT_CHARS
-from grimoire.core.tool import Tool, ToolResult, ToolUseContext
+from grimoire.core.tool import Tool, ToolResult, ToolSummary, ToolUseContext
 
 
 class WebSearchInput(BaseModel):
@@ -27,6 +29,12 @@ class WebSearchTool(Tool):
     input_schema = WebSearchInput
     is_read_only = False
     is_concurrency_safe = False
+
+    def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
+        q = tool_input.get("query", "")[:60]
+        lines = result.strip().split("\n") if result else []
+        first = lines[0] if lines else ""
+        return ToolSummary(label=f"WebSearch({q})", detail=first)
 
     async def call(self, tool_input: WebSearchInput, context: ToolUseContext) -> ToolResult:
         try:

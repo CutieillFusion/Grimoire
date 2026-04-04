@@ -56,6 +56,8 @@ TOOL_USAGE_SECTION = """\
 - Use ArchOverview to get a high-level summary of the project structure
 - Use the Diagnostics tool to check for compiler/linter errors and warnings from language servers
 - After Edit and Write operations, diagnostics are automatically appended to the result when language servers are available
+- Use the Agent tool to delegate complex sub-tasks to specialized sub-agents (explore for fast search, plan for analysis, general for multi-step work, verify for checking correctness)
+- Use the Skill tool to invoke project-defined skills (reusable prompt templates) listed in system reminders
 """
 
 TONE_SECTION = """\

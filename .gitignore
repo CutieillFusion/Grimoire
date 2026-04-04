@@ -7,3 +7,4 @@ __pycache__/
 snapshot_report.html
 *.test*.svg
 index.db
+.grimoire/

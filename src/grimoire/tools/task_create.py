@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from grimoire.core.tool import Tool, ToolResult, ToolUseContext
+from grimoire.core.tool import Tool, ToolResult, ToolSummary, ToolUseContext
 
 
 class TaskCreateInput(BaseModel):
@@ -28,6 +28,11 @@ class TaskCreateTool(Tool):
     input_schema = TaskCreateInput
     is_read_only = False
     is_concurrency_safe = False
+
+    def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
+        lines = result.strip().split("\n") if result else []
+        first = lines[0] if lines else "TaskCreate"
+        return ToolSummary(label="TaskCreate", detail=first)
 
     async def call(self, tool_input: TaskCreateInput, context: ToolUseContext) -> ToolResult:
         if not context.session_id:

@@ -3,9 +3,19 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel
+
+
+@dataclass
+class ToolSummary:
+    """Structured data for UI rendering of a tool invocation."""
+
+    label: str  # e.g. "Read(file.py)", "Bash(ls -la)"
+    detail: str = ""  # e.g. "42 lines" — shown dim after label
+    preview_lines: list[str] = field(default_factory=list)
 
 
 class ToolResult(BaseModel):
@@ -13,6 +23,7 @@ class ToolResult(BaseModel):
 
     content: str
     is_error: bool = False
+    metadata: dict[str, Any] | None = None  # optional structured data for UI rendering
 
 
 class PermissionResult(BaseModel):
@@ -51,6 +62,15 @@ class Tool(ABC):
     ) -> PermissionResult:
         """Check if this tool use is allowed. Override for custom permission logic."""
         return PermissionResult(allowed=True)
+
+    def format_summary(
+        self, tool_input: dict[str, Any], result: str, is_error: bool
+    ) -> ToolSummary:
+        """Return structured summary data for UI rendering.
+
+        Override in subclasses to provide tool-specific formatting.
+        """
+        return ToolSummary(label=self.name)
 
     def to_api_schema(self) -> dict[str, Any]:
         """Convert this tool to the Anthropic API tool schema format."""

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import re
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from grimoire.constants.limits import MAX_TOOL_RESULT_CHARS
-from grimoire.core.tool import PermissionResult, Tool, ToolResult, ToolUseContext
+from grimoire.core.tool import PermissionResult, Tool, ToolResult, ToolSummary, ToolUseContext
 from grimoire.tools.bash_security import is_command_safe
 from grimoire.tools.bash_semantics import interpret_command_result
 from grimoire.tools.bash_warnings import get_destructive_warning
@@ -569,6 +570,17 @@ class BashTool(Tool):
         "Commands time out after 2 minutes by default (configurable via timeout parameter)."
     )
     input_schema = BashInput
+
+    def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
+        cmd = tool_input.get("command", "")
+        if len(cmd) > 80:
+            cmd = cmd[:77] + "..."
+        lines = result.strip().split("\n") if result else []
+        preview = lines[:4]
+        remaining = len(lines) - 4
+        if remaining > 0:
+            preview.append(f"… +{remaining} lines")
+        return ToolSummary(label=f"Bash({cmd})", preview_lines=preview if result.strip() else [])
 
     async def check_permissions(
         self, tool_input: BashInput, context: ToolUseContext

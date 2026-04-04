@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 from pydantic import BaseModel, Field
 
-from grimoire.core.tool import Tool, ToolResult, ToolUseContext
+from grimoire.core.tool import Tool, ToolResult, ToolSummary, ToolUseContext
 
 MAX_FETCH_BYTES = 10 * 1024 * 1024  # 10MB
 MAX_CONTENT_CHARS = 100_000
@@ -29,6 +30,14 @@ class WebFetchTool(Tool):
     input_schema = WebFetchInput
     is_read_only = False
     is_concurrency_safe = False
+
+    def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
+        url = tool_input.get("url", "")
+        try:
+            domain = url.split("/")[2][:40]
+        except (IndexError, AttributeError):
+            domain = url[:40]
+        return ToolSummary(label=f"WebFetch({domain})")
 
     async def call(self, tool_input: WebFetchInput, context: ToolUseContext) -> ToolResult:
         url = tool_input.url.strip()

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
-from grimoire.core.tool import Tool, ToolResult, ToolUseContext
+from grimoire.core.tool import Tool, ToolResult, ToolSummary, ToolUseContext
 from grimoire.tools._path import resolve_file_path
 
 
@@ -30,6 +32,12 @@ class FileReadTool(Tool):
     input_schema = FileReadInput
     is_read_only = True
     is_concurrency_safe = True
+
+    def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
+        path = tool_input.get("file_path", "file")
+        short = path.rsplit("/", 1)[-1] if "/" in path else path
+        lines = result.strip().split("\n") if result else []
+        return ToolSummary(label=f"Read({short})", detail=f"{len(lines)} lines")
 
     async def call(self, tool_input: FileReadInput, context: ToolUseContext) -> ToolResult:
         file_path = resolve_file_path(tool_input.file_path, context.cwd)
