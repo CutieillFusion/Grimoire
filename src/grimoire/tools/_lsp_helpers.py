@@ -14,7 +14,10 @@ async def append_diagnostics(path: str, context: ToolUseContext, base_result: st
     if not context.lsp_manager:
         return base_result
     try:
-        diag_text = await context.lsp_manager.get_diagnostics_after_change(path)
+        from grimoire.config import load_settings
+
+        timeout = load_settings(context.cwd).lsp_diagnostics_timeout
+        diag_text = await context.lsp_manager.get_diagnostics_after_change(path, timeout=timeout)
         if diag_text:
             return base_result + diag_text
     except Exception:

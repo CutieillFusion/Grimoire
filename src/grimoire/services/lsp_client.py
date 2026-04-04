@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 from typing import Any, Callable
 
+from grimoire.services.lsp_diagnostics import uri_to_path
 from grimoire.services.lsp_transport import LspTransport
 
 logger = logging.getLogger(__name__)
@@ -56,13 +57,11 @@ class LspClient:
         assert self._process.stdout is not None
         self._transport = LspTransport(self._process.stdout, self._process)
 
-        # Start background reader
         self._reader_task = asyncio.create_task(
             self._reader_loop(), name=f"lsp-reader-{self.name}"
         )
 
-        # Initialize handshake
-        root_path = self.root_uri.replace("file://", "")
+        root_path = uri_to_path(self.root_uri)
         project_name = Path(root_path).name
 
         result = await self._send_request(
@@ -91,8 +90,6 @@ class LspClient:
             },
         )
         logger.debug("LSP %s initialized: %s", self.name, result)
-
-        # Send initialized notification
         await self._send_notification("initialized", {})
         self._initialized = True
 
@@ -139,7 +136,6 @@ class LspClient:
                 message = await self._transport.receive()
 
                 if "id" in message and "method" not in message:
-                    # Response to a request we sent
                     req_id = message["id"]
                     future = self._pending.pop(req_id, None)
                     if future and not future.done():
@@ -178,7 +174,7 @@ class LspClient:
         self._request_id += 1
         req_id = self._request_id
 
-        future: asyncio.Future[Any] = asyncio.get_event_loop().create_future()
+        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._pending[req_id] = future
 
         message: dict[str, Any] = {
@@ -241,17 +237,25 @@ class LspClient:
             params["text"] = text
         await self._send_notification("textDocument/didSave", params)
 
+    def prepare_for_diagnostics(self) -> None:
+        """Clear the diagnostics event. Call before sending file changes."""
+        self._diagnostics_event.clear()
+
     async def wait_for_diagnostics(self, timeout: float = 5.0) -> bool:
         """Wait up to timeout seconds for next publishDiagnostics notification.
 
-        Returns True if diagnostics arrived, False on timeout.
+        Call prepare_for_diagnostics() before sending file changes to avoid
+        missing fast responses.
         """
-        self._diagnostics_event.clear()
         try:
             await asyncio.wait_for(self._diagnostics_event.wait(), timeout)
             return True
         except TimeoutError:
             return False
+
+    def is_file_open(self, uri: str) -> bool:
+        """Check if a file has been opened with this server."""
+        return uri in self._open_files
 
     @property
     def is_running(self) -> bool:

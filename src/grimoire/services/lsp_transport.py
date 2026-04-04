@@ -55,7 +55,6 @@ class LspTransport:
                 raise asyncio.IncompleteReadError(b"", None)
             decoded = line.decode("ascii").strip()
             if not decoded:
-                # Blank line = end of headers
                 break
             if decoded.lower().startswith("content-length:"):
                 content_length = int(decoded.split(":", 1)[1].strip())

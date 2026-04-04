@@ -210,16 +210,23 @@ class LspManager:
         """Callback invoked by LspClient when publishDiagnostics arrives."""
         self._diagnostics.update(uri, diagnostics)
 
-    async def notify_file_changed(self, path: str) -> None:
-        """Notify the appropriate LSP server that a file was changed."""
+    def _client_for_path(self, path: str) -> tuple[LspClient, str] | None:
+        """Find the LSP client and language for a file path, or None."""
         ext = Path(path).suffix
         language = EXTENSION_TO_LANGUAGE.get(ext)
         if not language or language not in self._clients:
-            return
-
+            return None
         client = self._clients[language]
         if not client.is_running:
+            return None
+        return client, language
+
+    async def notify_file_changed(self, path: str) -> None:
+        """Notify the appropriate LSP server that a file was changed."""
+        result = self._client_for_path(path)
+        if not result:
             return
+        client, language = result
 
         resolved = str(Path(path).resolve())
         uri = Path(resolved).as_uri()
@@ -230,16 +237,15 @@ class LspManager:
         except Exception:
             return
 
-        # Track version for incremental updates
         version = self._file_versions.get(resolved, 0) + 1
         self._file_versions[resolved] = version
 
         try:
-            if uri not in client._open_files:
+            if not client.is_file_open(uri):
                 await client.notify_did_open(uri, language_id, text)
             else:
                 await client.notify_did_change(uri, text, version=version)
-            await client.notify_did_save(uri, text)
+            await client.notify_did_save(uri)
         except Exception:
             logger.debug("LSP %s: failed to notify file change for %s", language, path, exc_info=True)
 
@@ -247,17 +253,14 @@ class LspManager:
         """Notify LSP of a file change and wait for diagnostics.
 
         Returns formatted diagnostics string, or None if unavailable.
-        This is the main entry point for Edit/Write tool integration.
         """
-        ext = Path(path).suffix
-        language = EXTENSION_TO_LANGUAGE.get(ext)
-        if not language or language not in self._clients:
+        result = self._client_for_path(path)
+        if not result:
             return None
+        client, _language = result
 
-        client = self._clients[language]
-        if not client.is_running:
-            return None
-
+        # Clear event before sending changes to avoid missing fast responses
+        client.prepare_for_diagnostics()
         await self.notify_file_changed(path)
         await client.wait_for_diagnostics(timeout=timeout)
         return self._diagnostics.format_for_tool_result(path)
@@ -273,3 +276,32 @@ class LspManager:
     def active_servers(self) -> list[str]:
         """List of currently running server names."""
         return [name for name, client in self._clients.items() if client.is_running]
+
+    def detected_languages(self) -> list[str]:
+        """Public wrapper for language auto-detection."""
+        return self._detect_languages()
+
+    def get_client_command(self, language: str) -> list[str] | None:
+        """Get the command used by an active client, or None."""
+        client = self._clients.get(language)
+        return client.command if client else None
+
+    @staticmethod
+    def check_server_availability(language: str) -> tuple[list[str] | None, str | None]:
+        """Check if a language server is available on PATH.
+
+        Returns (resolved_command, alt_binary_name) where alt_binary_name
+        is set if the primary wasn't found but a fallback was.
+        """
+        defaults = LSP_SERVER_DEFAULTS.get(language)
+        if not defaults:
+            return None, None
+
+        if shutil.which(defaults["command"][0]):
+            return defaults["command"], None
+
+        for alt in defaults.get("alt_commands", []):
+            if shutil.which(alt[0]):
+                return alt, alt[0]
+
+        return None, None
