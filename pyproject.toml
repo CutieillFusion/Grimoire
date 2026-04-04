@@ -17,6 +17,8 @@ dependencies = [
     "httpx>=0.27.0",
     "duckduckgo-search>=8.0",
     "html2text>=2024.2",
+    "tree-sitter>=0.24.0",
+    "tree-sitter-language-pack>=0.6.0",
 ]
 
 [project.scripts]

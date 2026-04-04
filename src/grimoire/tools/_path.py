@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 # Directories to ignore when globbing/grepping
-IGNORE_DIRS = frozenset((".git", "node_modules", "__pycache__", ".venv", "venv", ".tox"))
+IGNORE_DIRS = frozenset((".git", "node_modules", "__pycache__", ".venv", "venv", ".tox", ".grimoire"))
 
 
 def should_ignore_path(path: Path) -> bool:

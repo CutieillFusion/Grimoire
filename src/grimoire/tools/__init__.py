@@ -18,6 +18,10 @@ def create_tool_registry() -> ToolRegistry:
     from grimoire.tools.task_get import TaskGetTool
     from grimoire.tools.task_list import TaskListTool
     from grimoire.tools.task_update import TaskUpdateTool
+    from grimoire.tools.kg_overview import ArchOverviewTool
+    from grimoire.tools.kg_search import SymbolSearchTool
+    from grimoire.tools.kg_snippet import GetSnippetTool
+    from grimoire.tools.kg_sync import IndexSyncTool
     from grimoire.tools.web_fetch import WebFetchTool
     from grimoire.tools.web_search import WebSearchTool
 
@@ -34,6 +38,10 @@ def create_tool_registry() -> ToolRegistry:
     registry.register(TaskGetTool())
     registry.register(TaskListTool())
     registry.register(TaskUpdateTool())
+    registry.register(IndexSyncTool())
+    registry.register(SymbolSearchTool())
+    registry.register(GetSnippetTool())
+    registry.register(ArchOverviewTool())
     registry.register(AskUserTool())
     registry.register(ExitPairModeTool())
     registry.register(ExitPlanModeTool())

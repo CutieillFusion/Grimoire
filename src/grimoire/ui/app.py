@@ -549,20 +549,26 @@ class AskUserPrompt(Vertical):
         self._options_data: list[dict[str, str]] = []
         self._in_freetext = False
         self._freetext_buffer = ""
+        self._allow_other = True
 
     def compose(self) -> ComposeResult:
         yield OptionList(id="askuser-options")
 
-    def set_question(self, question: str, options: list[dict[str, str]]) -> None:
-        """Populate options. Auto-appends 'Other' for free-text."""
+    def set_question(
+        self, question: str, options: list[dict[str, str]], *, allow_other: bool = True
+    ) -> None:
+        """Populate options. Appends 'Other' for free-text unless allow_other=False."""
         self._options_data = list(options)
         self._in_freetext = False
         self._freetext_buffer = ""
+        self._allow_other = allow_other
         opts = self.query_one("#askuser-options", OptionList)
         opts.clear_options()
 
-        all_choices = list(options) + [{"label": "Other", "description": "Type a custom answer"}]
-        other_idx = len(options)
+        all_choices = list(options)
+        if allow_other:
+            all_choices.append({"label": "Other", "description": "Type a custom answer"})
+        other_idx = len(options) if allow_other else -1
         for i, opt in enumerate(all_choices):
             opts.add_option(
                 Option(
@@ -598,11 +604,11 @@ class AskUserPrompt(Vertical):
     def _refresh_labels(self) -> None:
         opts = self.query_one("#askuser-options", OptionList)
         idx = opts.highlighted
-        all_choices = list(self._options_data) + [
-            {"label": "Other", "description": "Type a custom answer"}
-        ]
+        all_choices = list(self._options_data)
+        if self._allow_other:
+            all_choices.append({"label": "Other", "description": "Type a custom answer"})
         for i, opt in enumerate(all_choices):
-            is_other = i == len(self._options_data)
+            is_other = self._allow_other and i == len(self._options_data)
             opts.replace_option_prompt_at_index(
                 i, self._format_choice(i, opt["label"], selected=i == idx, is_other=is_other)
             )
@@ -631,10 +637,9 @@ class AskUserPrompt(Vertical):
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         if event.option_list.id != "askuser-options":
             return
-        total = len(self._options_data) + 1
         selected_idx = event.option_index
 
-        if selected_idx == total - 1:
+        if self._allow_other and selected_idx == len(self._options_data):
             self._enter_freetext()
         else:
             label = self._options_data[selected_idx]["label"]
@@ -666,9 +671,9 @@ class AskUserPrompt(Vertical):
         """Select an option by its 1-based number."""
         if self._in_freetext:
             return
-        total = len(self._options_data) + 1
+        total = len(self._options_data) + (1 if self._allow_other else 0)
         if 1 <= num <= total:
-            if num == total:
+            if self._allow_other and num == total:
                 self._enter_freetext()
             else:
                 label = self._options_data[num - 1]["label"]
@@ -682,6 +687,137 @@ class AskUserPrompt(Vertical):
             self._refresh_labels()
         else:
             self.post_message(self.AnswerChosen("User declined to answer"))
+
+
+# ── Tool Parameter Form ───────────────────────────────────────────────────��───
+
+
+class ToolParamForm(Vertical):
+    """Inline form for entering tool parameters before manual execution."""
+
+    DEFAULT_CSS = """
+    ToolParamForm {
+        margin: 0 0 1 0;
+        border: none;
+        padding: 0;
+        height: auto;
+        max-height: 20;
+        background: transparent;
+        display: none;
+    }
+
+    ToolParamForm > .form-title {
+        padding: 0 1;
+        color: rgb(180,130,255);
+        text-style: bold;
+    }
+
+    ToolParamForm > .form-hint {
+        padding: 0 1;
+        color: rgb(136,136,136);
+    }
+
+    ToolParamForm > .param-label {
+        padding: 0 1;
+        margin-top: 1;
+    }
+
+    ToolParamForm > .param-input {
+        border: none;
+        padding: 0 1;
+        height: 1;
+        margin: 0;
+    }
+
+    ToolParamForm > .param-input:focus {
+        border: none;
+        background-tint: rgb(50,50,65) 30%;
+    }
+    """
+
+    class FormSubmitted(TextualMessage):
+        def __init__(self, values: dict[str, str]) -> None:
+            super().__init__()
+            self.values = values
+
+    class FormCancelled(TextualMessage):
+        pass
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._param_names: list[str] = []
+        self._param_schema: dict[str, Any] = {}
+        self._required: set[str] = set()
+
+    def compose(self) -> ComposeResult:
+        yield Static("", classes="form-title")
+        yield Static("", classes="form-hint")
+
+    async def set_tool(self, tool: Any) -> None:
+        """Populate the form with fields for the tool's parameters."""
+        # Remove old param widgets — await to ensure they're gone before mounting new ones
+        old = list(self.query(".param-label, .param-input"))
+        for widget in old:
+            await widget.remove()
+
+        schema = tool.input_schema.model_json_schema()
+        props = schema.get("properties", {})
+        self._required = set(schema.get("required", []))
+        self._param_names = list(props.keys())
+        self._param_schema = props
+
+        title = self.query_one(".form-title", Static)
+        title.update(f" Run: {tool.name}")
+
+        hint = self.query_one(".form-hint", Static)
+
+        if not props:
+            hint.update(" No parameters needed. Press Enter to run, Esc to cancel.")
+            return
+
+        hint.update(" Tab: next field | Enter: submit | Esc: cancel")
+
+        # Mount label+input pairs after the hint
+        for i, (param_name, param_info) in enumerate(props.items()):
+            ptype = param_info.get("type", "any")
+            default = param_info.get("default")
+            req = "*" if param_name in self._required else ""
+            default_str = f", default: {default}" if default is not None else ""
+            label_text = f" {param_name}{req} ({ptype}{default_str})"
+
+            desc = param_info.get("description", "")
+            placeholder = desc[:60] if desc else ""
+
+            label_w = Static(label_text, classes="param-label")
+            input_w = Input(placeholder=placeholder, classes="param-input")
+            await self.mount(label_w)
+            await self.mount(input_w)
+
+    def activate(self) -> None:
+        """Focus the first input field."""
+        inputs = list(self.query(".param-input"))
+        if inputs:
+            inputs[0].focus()
+
+    def collect_values(self) -> dict[str, str]:
+        """Collect raw string values from all input fields."""
+        values: dict[str, str] = {}
+        inputs = list(self.query(".param-input"))
+        for i, param_name in enumerate(self._param_names):
+            if i < len(inputs):
+                values[param_name] = inputs[i].value
+        return values
+
+    def on_key(self, event: Any) -> None:
+        """Handle Enter to submit and Escape to cancel."""
+        if event.key == "enter":
+            event.prevent_default()
+            event.stop()
+            self.post_message(self.FormSubmitted(self.collect_values()))
+        elif event.key == "escape":
+            event.prevent_default()
+            event.stop()
+            self.post_message(self.FormCancelled())
 
 
 # ── Prompt Input ──────────────────────────────────────────────────────────────
@@ -810,6 +946,7 @@ class GrimoireApp(App):
         yield CommandDropdown(id="cmd-dropdown")
         yield PermissionPrompt(id="perm-prompt")
         yield AskUserPrompt(id="askuser-prompt")
+        yield ToolParamForm(id="tool-param-form")
         yield GradientBorderTop(id="border-top")
         yield PromptInput(
             placeholder=f" {PROMPT_SYMBOL} Type a message... (/ for commands)", id="input"
@@ -911,7 +1048,11 @@ class GrimoireApp(App):
     # ── Keyboard navigation for dropdown ──────────────────────────────────
 
     def on_key(self, event: Any) -> None:
-        """Handle keys for dropdown navigation, permission prompts, and ask-user."""
+        """Handle keys for dropdown navigation, permission prompts, ask-user, and tool form."""
+        # Tool param form — let the form widget handle all keys
+        if getattr(self, "_waiting_toolform", False):
+            return
+
         # AskUser prompt — handle number keys and escape
         if getattr(self, "_waiting_askuser", False):
             askuser = self.query_one("#askuser-prompt", AskUserPrompt)
@@ -1043,6 +1184,20 @@ class GrimoireApp(App):
         if getattr(self, "_waiting_askuser", False):
             self._askuser_response = event.answer
             self._askuser_event.set()
+
+    # ── Tool param form selection ───────────────────────────────────────
+
+    @on(ToolParamForm.FormSubmitted)
+    def on_form_submitted(self, event: ToolParamForm.FormSubmitted) -> None:
+        if getattr(self, "_waiting_toolform", False):
+            self._toolform_response = event.values
+            self._toolform_event.set()
+
+    @on(ToolParamForm.FormCancelled)
+    def on_form_cancelled(self, event: ToolParamForm.FormCancelled) -> None:
+        if getattr(self, "_waiting_toolform", False):
+            self._toolform_response = None
+            self._toolform_event.set()
 
     # ── Submit ────────────────────────────────────────────────────────────
 
@@ -1281,6 +1436,247 @@ class GrimoireApp(App):
                 return s.session_id
 
         return None
+
+    async def show_tool_picker(self, tools: list) -> str | None:
+        """Show an interactive tool picker. Returns tool name or None."""
+        import asyncio as _aio
+
+        chat = self.query_one("#chat", ChatDisplay)
+        input_widget = self.query_one("#input", PromptInput)
+        askuser_prompt = self.query_one("#askuser-prompt", AskUserPrompt)
+
+        options: list[dict[str, str]] = []
+        name_map: dict[str, str] = {}  # label -> tool.name
+        for t in tools:
+            rw = "read-only" if t.is_read_only else "read-write"
+            label = f"{t.name:<16s} \\[{rw}]  {t.description[:50]}"
+            if len(t.description) > 50:
+                label += "…"
+            options.append({"label": label, "description": ""})
+            name_map[label] = t.name
+
+        chat.write(Text(""))
+        chat.write(Text.from_markup("  [bold]Select a tool to view details:[/bold]"))
+
+        input_widget.display = False
+        askuser_prompt.set_question("Select a tool to view details:", options, allow_other=False)
+        askuser_prompt.display = True
+        askuser_prompt.activate()
+
+        self._askuser_response: str | None = None
+        self._askuser_event = _aio.Event()
+        self._waiting_askuser = True
+
+        await self._askuser_event.wait()
+        self._waiting_askuser = False
+
+        askuser_prompt.display = False
+        input_widget.display = True
+        input_widget.focus()
+
+        answer = self._askuser_response
+        if not answer or answer == "User declined to answer":
+            return None
+
+        if answer in name_map:
+            return name_map[answer]
+
+        # Free-text: match by tool name
+        for t in tools:
+            if t.name.lower() == answer.strip().lower():
+                return t.name
+
+        return None
+
+    async def show_tool_action_picker(
+        self, tool_name: str, *, actions: list[str] | None = None
+    ) -> str | None:
+        """Show action picker for a tool. Returns 'details', 'run', or None.
+
+        actions defaults to ['details', 'run']. Pass ['run'] to only offer Run.
+        """
+        import asyncio as _aio
+
+        if actions is None:
+            actions = ["details", "run"]
+
+        chat = self.query_one("#chat", ChatDisplay)
+        input_widget = self.query_one("#input", PromptInput)
+        askuser_prompt = self.query_one("#askuser-prompt", AskUserPrompt)
+
+        action_labels = {
+            "details": f"View details for {tool_name}",
+            "run": f"Run {tool_name}",
+        }
+        options = [{"label": action_labels[a], "description": ""} for a in actions]
+        label_map = {action_labels[a]: a for a in actions}
+
+        chat.write(Text(""))
+        chat.write(Text.from_markup(f"  [bold]{tool_name}[/bold]"))
+
+        input_widget.display = False
+        askuser_prompt.set_question(
+            f"What would you like to do with {tool_name}?",
+            options,
+            allow_other=False,
+        )
+        askuser_prompt.display = True
+        askuser_prompt.activate()
+
+        self._askuser_response: str | None = None
+        self._askuser_event = _aio.Event()
+        self._waiting_askuser = True
+
+        await self._askuser_event.wait()
+        self._waiting_askuser = False
+
+        askuser_prompt.display = False
+        input_widget.display = True
+        input_widget.focus()
+
+        answer = self._askuser_response
+        if not answer or answer == "User declined to answer":
+            return None
+        return label_map.get(answer)
+
+    async def show_tool_param_form(self, tool: Any) -> dict[str, str] | None:
+        """Show the parameter form for a tool. Returns raw string values or None."""
+        import asyncio as _aio
+
+        input_widget = self.query_one("#input", PromptInput)
+        form = self.query_one("#tool-param-form", ToolParamForm)
+
+        input_widget.display = False
+        await form.set_tool(tool)
+        form.display = True
+        form.activate()
+
+        self._toolform_response: dict[str, str] | None = None
+        self._toolform_event = _aio.Event()
+        self._waiting_toolform = True
+
+        await self._toolform_event.wait()
+        self._waiting_toolform = False
+
+        form.display = False
+        input_widget.display = True
+        input_widget.focus()
+
+        return self._toolform_response
+
+    async def run_tool_manually(self, tool: Any, chat: ChatDisplay) -> None:
+        """Run a tool manually with user-provided parameters."""
+        import json
+        from uuid import uuid4
+
+        from grimoire.core.message import (
+            AssistantMessage,
+            TextBlock,
+            ToolUseBlock,
+            create_tool_result_message,
+        )
+        from grimoire.core.tool import ToolUseContext
+
+        # Check if tool has parameters
+        schema = tool.input_schema.model_json_schema()
+        props = schema.get("properties", {})
+        required = set(schema.get("required", []))
+
+        if props:
+            raw_values = await self.show_tool_param_form(tool)
+            if raw_values is None:
+                chat.info("Cancelled.")
+                return
+        else:
+            raw_values = {}
+
+        # Parse string values to typed values
+        parsed: dict[str, Any] = {}
+        for param_name, raw_val in raw_values.items():
+            if not raw_val and param_name not in required:
+                continue  # skip optional empty fields
+            if not raw_val and param_name in required:
+                chat.error(f"  Required parameter '{param_name}' cannot be empty.")
+                return
+
+            param_info = props.get(param_name, {})
+            ptype = param_info.get("type", "string")
+            try:
+                if ptype == "integer":
+                    parsed[param_name] = int(raw_val)
+                elif ptype == "number":
+                    parsed[param_name] = float(raw_val)
+                elif ptype == "boolean":
+                    parsed[param_name] = raw_val.lower() in ("true", "1", "yes")
+                elif ptype in ("array", "object"):
+                    parsed[param_name] = json.loads(raw_val)
+                else:
+                    parsed[param_name] = raw_val
+            except (ValueError, json.JSONDecodeError) as e:
+                chat.error(f"  Invalid value for '{param_name}' ({ptype}): {e}")
+                return
+
+        # Validate with Pydantic
+        try:
+            validated_input = tool.input_schema(**parsed)
+        except Exception as e:
+            chat.error(f"  Validation error: {e}")
+            return
+
+        # Build context
+        context = ToolUseContext(
+            cwd=self.cwd,
+            permission_mode=self.permission_mode,
+            permission_callback=self._permission_callback,
+            session_id=self.session_id,
+        )
+
+        # Check permissions
+        perm = await tool.check_permissions(validated_input, context)
+        if not perm.allowed:
+            chat.error(f"  Permission denied: {perm.reason}")
+            return
+
+        # Execute
+        try:
+            result = await tool.call(validated_input, context)
+        except Exception as e:
+            chat.error(f"  Tool error: {e}")
+            return
+
+        # Render full result in chat (capped for sanity)
+        chat.flush_reads()
+        status_color = "rgb(255,107,128)" if result.is_error else "rgb(78,186,101)"
+        chat.write(Text.from_markup(
+            f"  [{status_color}]{ASSISTANT_DOT}[/] [bold]{tool.name}[/bold] result:"
+        ))
+        max_lines = 200
+        output = result.content.strip() if result.content else ""
+        lines = output.split("\n")
+        for line in lines[:max_lines]:
+            display = line[:200] + "…" if len(line) > 200 else line
+            chat.write(Text.from_markup(f"  [dim]{RESPONSE_GUTTER}  {display}[/dim]"))
+        if len(lines) > max_lines:
+            chat.write(Text.from_markup(
+                f"  [dim]{RESPONSE_GUTTER}  … +{len(lines) - max_lines} lines truncated[/dim]"
+            ))
+
+        # Inject into conversation so the AI sees it
+        tool_use_id = f"manual_{uuid4().hex[:12]}"
+
+        assistant_msg = AssistantMessage(
+            content=[
+                TextBlock(text=f"[User manually ran {tool.name}]"),
+                ToolUseBlock(id=tool_use_id, name=tool.name, input=parsed),
+            ],
+            stop_reason="tool_use",
+        )
+        result_msg = create_tool_result_message(
+            tool_use_id, result.content, result.is_error
+        )
+
+        self.messages.append(assistant_msg)
+        self.messages.append(result_msg)
 
     # ── Query loop ────────────────────────────────────────────────────────
 

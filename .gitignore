@@ -6,3 +6,4 @@ __pycache__/
 .textual/
 snapshot_report.html
 *.test*.svg
+index.db
