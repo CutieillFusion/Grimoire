@@ -16,6 +16,7 @@ def create_command_registry() -> CommandRegistry:
     from grimoire.commands.plan import handle_plan
     from grimoire.commands.resume import handle_resume
     from grimoire.commands.review import handle_review
+    from grimoire.commands.usage import handle_usage
 
     registry = CommandRegistry()
 
@@ -32,5 +33,6 @@ def create_command_registry() -> CommandRegistry:
     registry.register("pair", "Enter/exit pair mode (read-only investigation)", handle_pair)
     registry.register("plan", "Enter/exit plan mode (usage: /plan [show|exit])", handle_plan)
     registry.register("resume", "Restore a previous session (usage: /resume [id])", handle_resume)
+    registry.register("usage", "Show account rate limit utilization", handle_usage)
 
     return registry

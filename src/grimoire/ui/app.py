@@ -24,6 +24,7 @@ from grimoire.core.message import (
 )
 from grimoire.core.query import QueryParams, query
 from grimoire.core.tool import ToolRegistry, ToolUseContext
+from grimoire.ui.gradient_border import GradientBorderBottom, GradientBorderTop
 
 if TYPE_CHECKING:
     from grimoire.providers.base import LLMProvider
@@ -653,15 +654,24 @@ class PromptInput(Input):
     DEFAULT_CSS = """
     PromptInput {
         margin: 0;
-        border: round rgb(136,136,136);
+        border: none;
         padding: 0 1;
-        height: 3;
+        height: 1;
     }
 
     PromptInput:focus {
-        border: round rgb(200,200,200);
+        border: none;
+        background-tint: transparent;
     }
     """
+
+    def watch_has_focus(self, focused: bool) -> None:
+        """Update gradient border widgets when focus changes."""
+        try:
+            self.app.query_one("#border-top", GradientBorderTop).update_focused(focused)
+            self.app.query_one("#border-bottom", GradientBorderBottom).update_focused(focused)
+        except Exception:
+            pass
 
 
 # ── Main App ─────────────────────────────────────────────────────────────────
@@ -763,9 +773,11 @@ class GrimoireApp(App):
         yield CommandDropdown(id="cmd-dropdown")
         yield PermissionPrompt(id="perm-prompt")
         yield AskUserPrompt(id="askuser-prompt")
+        yield GradientBorderTop(id="border-top")
         yield PromptInput(
             placeholder=f" {PROMPT_SYMBOL} Type a message... (/ for commands)", id="input"
         )
+        yield GradientBorderBottom(id="border-bottom")
         mode = self.permission_mode.value
         color = MODE_COLORS.get(mode, "rgb(136,136,136)")
         yield Static(
@@ -803,6 +815,27 @@ class GrimoireApp(App):
 
         self.query_one("#indicator", StreamingIndicator).hide()
         self.query_one("#input", PromptInput).focus()
+
+        # Start usage gradient poller
+        self._start_usage_poller()
+
+    def _start_usage_poller(self) -> None:
+        """Start polling API usage to update the gradient border fill."""
+        from grimoire.services.usage_poller import UsagePoller
+
+        def on_ratio_change(ratio: float) -> None:
+            try:
+                self.query_one("#border-top", GradientBorderTop).update_fill_ratio(ratio)
+                self.query_one("#border-bottom", GradientBorderBottom).update_fill_ratio(ratio)
+            except Exception:
+                pass
+
+        self._usage_poller = UsagePoller(on_change=on_ratio_change)
+        self._usage_poller.start()
+
+    def on_unmount(self) -> None:
+        if hasattr(self, "_usage_poller"):
+            self._usage_poller.stop()
 
     # ── Input change → show/hide dropdown ─────────────────────────────────
 
@@ -904,6 +937,8 @@ class GrimoireApp(App):
             event.stop()
             if dropdown.highlighted is not None and dropdown.highlighted > 0:
                 dropdown.highlighted -= 1
+            elif dropdown.option_count > 0:
+                dropdown.highlighted = dropdown.option_count - 1
 
         elif event.key == "tab":
             # Tab fills the input but doesn't submit

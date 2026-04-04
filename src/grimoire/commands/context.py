@@ -20,10 +20,15 @@ async def handle_context(args: str, chat: ChatDisplay, app: GrimoireApp) -> None
         UserMessage,
     )
 
-    total_chars = 0
     user_chars = 0
     assistant_chars = 0
     tool_chars = 0
+    if isinstance(app.system_prompt, list):
+        system_chars = sum(len(s) for s in app.system_prompt)
+    elif app.system_prompt:
+        system_chars = len(app.system_prompt)
+    else:
+        system_chars = 0
     msg_count = len(app.messages)
 
     for msg in app.messages:
@@ -43,8 +48,9 @@ async def handle_context(args: str, chat: ChatDisplay, app: GrimoireApp) -> None
                 elif isinstance(block, ToolUseBlock):
                     tool_chars += len(str(block.input))
 
-    total_chars = user_chars + assistant_chars + tool_chars
+    total_chars = system_chars + user_chars + assistant_chars + tool_chars
     total_tokens = total_chars // CHARS_PER_TOKEN
+    system_tokens = system_chars // CHARS_PER_TOKEN
     user_tokens = user_chars // CHARS_PER_TOKEN
     assistant_tokens = assistant_chars // CHARS_PER_TOKEN
     tool_tokens = tool_chars // CHARS_PER_TOKEN
@@ -72,6 +78,7 @@ async def handle_context(args: str, chat: ChatDisplay, app: GrimoireApp) -> None
     )
     chat.write(chat._text(""))
     chat.write(chat._text(f"  Messages:  {msg_count}"))
+    chat.write(chat._text(f"  System:    ~{system_tokens:,} tokens"))
     chat.write(chat._text(f"  User:      ~{user_tokens:,} tokens"))
     chat.write(chat._text(f"  Assistant: ~{assistant_tokens:,} tokens"))
     chat.write(chat._text(f"  Tools:     ~{tool_tokens:,} tokens"))
