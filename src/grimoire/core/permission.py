@@ -17,7 +17,7 @@ class PermissionMode(StrEnum):
 
 
 # Tools that are always allowed regardless of mode
-ALWAYS_ALLOWED_TOOLS = {"Read", "Glob", "Grep"}
+ALWAYS_ALLOWED_TOOLS = {"Read", "Glob", "Grep", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate"}
 
 # Bash commands auto-allowed in accept_edits mode (filesystem operations)
 ACCEPT_EDITS_BASH_COMMANDS = {"mkdir", "touch", "rm", "rmdir", "mv", "cp", "sed"}

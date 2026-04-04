@@ -14,6 +14,12 @@ def create_tool_registry() -> ToolRegistry:
     from grimoire.tools.file_write import FileWriteTool
     from grimoire.tools.glob_tool import GlobTool
     from grimoire.tools.grep_tool import GrepTool
+    from grimoire.tools.task_create import TaskCreateTool
+    from grimoire.tools.task_get import TaskGetTool
+    from grimoire.tools.task_list import TaskListTool
+    from grimoire.tools.task_update import TaskUpdateTool
+    from grimoire.tools.web_fetch import WebFetchTool
+    from grimoire.tools.web_search import WebSearchTool
 
     registry = ToolRegistry()
     registry.register(FileReadTool())
@@ -22,6 +28,12 @@ def create_tool_registry() -> ToolRegistry:
     registry.register(BashTool())
     registry.register(GlobTool())
     registry.register(GrepTool())
+    registry.register(WebSearchTool())
+    registry.register(WebFetchTool())
+    registry.register(TaskCreateTool())
+    registry.register(TaskGetTool())
+    registry.register(TaskListTool())
+    registry.register(TaskUpdateTool())
     registry.register(AskUserTool())
     registry.register(ExitPairModeTool())
     registry.register(ExitPlanModeTool())

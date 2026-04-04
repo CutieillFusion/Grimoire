@@ -48,6 +48,8 @@ TOOL_USAGE_SECTION = """\
 - To search for files use the Glob tool instead of find
 - To search file content use the Grep tool instead of grep or rg
 - Use the Bash tool for shell commands and terminal operations
+- Use WebSearch and WebFetch for web lookups instead of Bash with curl
+- Use TaskCreate, TaskList, TaskGet, and TaskUpdate to track progress on multi-step work
 """
 
 TONE_SECTION = """\

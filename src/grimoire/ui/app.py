@@ -230,6 +230,43 @@ class ChatDisplay(RichLog):
                     )
                 )
 
+            case "WebSearch":
+                q = inp.get("query", "")[:60]
+                first_line = result_lines[0] if result_lines else ""
+                self.write(
+                    Text.from_markup(
+                        f"  [{status_color}]{dot}[/] [bold]WebSearch[/bold]({q}) [dim]{first_line}[/dim]"
+                    )
+                )
+
+            case "WebFetch":
+                url = inp.get("url", "")
+                try:
+                    domain = url.split("/")[2][:40]
+                except (IndexError, AttributeError):
+                    domain = url[:40]
+                self.write(
+                    Text.from_markup(
+                        f"  [{status_color}]{dot}[/] [bold]WebFetch[/bold]({domain})"
+                    )
+                )
+
+            case "TaskCreate" | "TaskUpdate" | "TaskGet":
+                first_line = result_lines[0] if result_lines else tool_name
+                self.write(
+                    Text.from_markup(
+                        f"  [{status_color}]{dot}[/] [bold]{tool_name}[/bold] [dim]{first_line}[/dim]"
+                    )
+                )
+
+            case "TaskList":
+                first_line = result_lines[0] if result_lines else "TaskList"
+                self.write(
+                    Text.from_markup(
+                        f"  [{status_color}]{dot}[/] [bold]TaskList[/bold] [dim]{first_line}[/dim]"
+                    )
+                )
+
             case _:
                 self.write(Text.from_markup(f"  [{status_color}]{dot}[/] [bold]{tool_name}[/bold]"))
 
