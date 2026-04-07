@@ -73,7 +73,7 @@ class SkillTool(Tool):
 
     def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
         skill_name = tool_input.get("skill", "")
-        return ToolSummary(label=f"Skill({skill_name})")
+        return ToolSummary(name="Skill", context=skill_name)
 
     async def call(self, tool_input: BaseModel, context: ToolUseContext) -> ToolResult:
         if self._skill_registry is None:

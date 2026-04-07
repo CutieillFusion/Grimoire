@@ -161,10 +161,12 @@ class ChatDisplay(RichLog):
         if tool:
             summary = tool.format_summary(tool_input or {}, result_content, is_error)
         else:
-            summary = ToolSummary(label=tool_name)
+            summary = ToolSummary(name=tool_name)
 
-        # Header line: ● Label detail
-        header = f"  [{status_color}]{ASSISTANT_DOT}[/] [bold]{summary.label}[/bold]"
+        # Header line: ● **Name**(context) detail
+        header = f"  [{status_color}]{ASSISTANT_DOT}[/] [bold]{summary.name}[/bold]"
+        if summary.context:
+            header += f"({summary.context})"
         if summary.detail:
             header += f" [dim]{summary.detail}[/dim]"
         self.write(Text.from_markup(header))

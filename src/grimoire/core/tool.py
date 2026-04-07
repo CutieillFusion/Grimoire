@@ -11,10 +11,14 @@ from pydantic import BaseModel
 
 @dataclass
 class ToolSummary:
-    """Structured data for UI rendering of a tool invocation."""
+    """Structured data for UI rendering of a tool invocation.
 
-    label: str  # e.g. "Read(file.py)", "Bash(ls -la)"
-    detail: str = ""  # e.g. "42 lines" — shown dim after label
+    Rendered as: ● **name**(context) detail
+    """
+
+    name: str  # bold part — e.g. "Read", "Bash", "Update"
+    context: str = ""  # parenthesized part — e.g. "file.py", "git status"
+    detail: str = ""  # dim suffix — e.g. "42 lines"
     preview_lines: list[str] = field(default_factory=list)
 
 
@@ -70,7 +74,7 @@ class Tool(ABC):
 
         Override in subclasses to provide tool-specific formatting.
         """
-        return ToolSummary(label=self.name)
+        return ToolSummary(name=self.name)
 
     def to_api_schema(self) -> dict[str, Any]:
         """Convert this tool to the Anthropic API tool schema format."""

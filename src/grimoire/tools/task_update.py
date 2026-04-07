@@ -37,7 +37,7 @@ class TaskUpdateTool(Tool):
     def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
         lines = result.strip().split("\n") if result else []
         first = lines[0] if lines else "TaskUpdate"
-        return ToolSummary(label="TaskUpdate", detail=first)
+        return ToolSummary(name="TaskUpdate", detail=first)
 
     async def call(self, tool_input: TaskUpdateInput, context: ToolUseContext) -> ToolResult:
         if not context.session_id:

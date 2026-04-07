@@ -27,7 +27,7 @@ class TaskListTool(Tool):
     def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
         lines = result.strip().split("\n") if result else []
         first = lines[0] if lines else "TaskList"
-        return ToolSummary(label="TaskList", detail=first)
+        return ToolSummary(name="TaskList", detail=first)
 
     async def call(self, tool_input: TaskListInput, context: ToolUseContext) -> ToolResult:
         if not context.session_id:

@@ -46,7 +46,7 @@ class GrepTool(Tool):
     def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
         lines = result.strip().split("\n") if result else []
         first = lines[0] if lines else "Grep search"
-        return ToolSummary(label="Grep", detail=first)
+        return ToolSummary(name="Grep", detail=first)
 
     async def call(self, tool_input: GrepInput, context: ToolUseContext) -> ToolResult:
         if tool_input.path:

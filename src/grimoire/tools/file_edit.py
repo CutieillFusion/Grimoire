@@ -42,7 +42,7 @@ class FileEditTool(Tool):
             remaining = len(lines) - 4
             if remaining > 0:
                 preview.append(f"… +{remaining} lines")
-        return ToolSummary(label=f"Update({short})", preview_lines=preview)
+        return ToolSummary(name="Update", context=short, preview_lines=preview)
 
     async def call(self, tool_input: FileEditInput, context: ToolUseContext) -> ToolResult:
         file_path = resolve_file_path(tool_input.file_path, context.cwd)

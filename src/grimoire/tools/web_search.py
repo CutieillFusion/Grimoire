@@ -34,7 +34,7 @@ class WebSearchTool(Tool):
         q = tool_input.get("query", "")[:60]
         lines = result.strip().split("\n") if result else []
         first = lines[0] if lines else ""
-        return ToolSummary(label=f"WebSearch({q})", detail=first)
+        return ToolSummary(name="WebSearch", context=q, detail=first)
 
     async def call(self, tool_input: WebSearchInput, context: ToolUseContext) -> ToolResult:
         try:

@@ -37,7 +37,7 @@ class FileReadTool(Tool):
         path = tool_input.get("file_path", "file")
         short = path.rsplit("/", 1)[-1] if "/" in path else path
         lines = result.strip().split("\n") if result else []
-        return ToolSummary(label=f"Read({short})", detail=f"{len(lines)} lines")
+        return ToolSummary(name="Read", context=short, detail=f"{len(lines)} lines")
 
     async def call(self, tool_input: FileReadInput, context: ToolUseContext) -> ToolResult:
         file_path = resolve_file_path(tool_input.file_path, context.cwd)

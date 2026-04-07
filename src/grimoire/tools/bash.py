@@ -580,7 +580,7 @@ class BashTool(Tool):
         remaining = len(lines) - 4
         if remaining > 0:
             preview.append(f"… +{remaining} lines")
-        return ToolSummary(label=f"Bash({cmd})", preview_lines=preview if result.strip() else [])
+        return ToolSummary(name="Bash", context=cmd, preview_lines=preview if result.strip() else [])
 
     async def check_permissions(
         self, tool_input: BashInput, context: ToolUseContext

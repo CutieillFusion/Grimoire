@@ -18,6 +18,13 @@ from textual.widgets.option_list import Option
 if TYPE_CHECKING:
     from textual.pilot import Pilot
 
+
+def _tool(name: str):
+    """Get a tool instance by name for snapshot tests."""
+    from grimoire.tools import create_tool_registry
+
+    return create_tool_registry().get(name)
+
 from grimoire.ui.app import (
     PROMPT_SYMBOL,
     AskUserPrompt,
@@ -120,6 +127,7 @@ class TestChatDisplaySnapshots:
                 "Read",
                 {"file_path": "/home/user/project/main.py"},
                 "line 1\nline 2\nline 3\nline 4\nline 5",
+                tool=_tool("Read"),
             )
 
         assert snap_compare(ChatDisplayApp(), run_before=setup)
@@ -131,6 +139,7 @@ class TestChatDisplaySnapshots:
                 "Write",
                 {"file_path": "/tmp/output.txt", "content": "hello\nworld\n"},
                 "File written successfully.",
+                tool=_tool("Write"),
             )
 
         assert snap_compare(ChatDisplayApp(), run_before=setup)
@@ -142,6 +151,7 @@ class TestChatDisplaySnapshots:
                 "Edit",
                 {"file_path": "/home/user/app.py"},
                 "Replaced 3 occurrences",
+                tool=_tool("Edit"),
             )
 
         assert snap_compare(ChatDisplayApp(), run_before=setup)
@@ -153,6 +163,7 @@ class TestChatDisplaySnapshots:
                 "Bash",
                 {"command": "git status"},
                 "On branch main\nnothing to commit, working tree clean",
+                tool=_tool("Bash"),
             )
 
         assert snap_compare(ChatDisplayApp(), run_before=setup)
@@ -163,21 +174,21 @@ class TestChatDisplaySnapshots:
         async def setup(pilot: Pilot) -> None:
             chat = pilot.app.query_one("#chat", ChatDisplay)
             lines = [f"output line {i}" for i in range(1, 11)]
-            chat.tool_summary("Bash", {"command": "find . -name '*.py'"}, "\n".join(lines))
+            chat.tool_summary("Bash", {"command": "find . -name '*.py'"}, "\n".join(lines), tool=_tool("Bash"))
 
         assert snap_compare(ChatDisplayApp(), run_before=setup)
 
     def test_tool_summary_glob(self, snap_compare):
         async def setup(pilot: Pilot) -> None:
             chat = pilot.app.query_one("#chat", ChatDisplay)
-            chat.tool_summary("Glob", {}, "Found 12 files matching **/*.py")
+            chat.tool_summary("Glob", {}, "Found 12 files matching **/*.py", tool=_tool("Glob"))
 
         assert snap_compare(ChatDisplayApp(), run_before=setup)
 
     def test_tool_summary_grep(self, snap_compare):
         async def setup(pilot: Pilot) -> None:
             chat = pilot.app.query_one("#chat", ChatDisplay)
-            chat.tool_summary("Grep", {}, "3 matches in 2 files for 'TODO'")
+            chat.tool_summary("Grep", {}, "3 matches in 2 files for 'TODO'", tool=_tool("Grep"))
 
         assert snap_compare(ChatDisplayApp(), run_before=setup)
 
@@ -189,6 +200,7 @@ class TestChatDisplaySnapshots:
                 {"command": "rm -rf /important"},
                 "Permission denied: /important",
                 is_error=True,
+                tool=_tool("Bash"),
             )
 
         assert snap_compare(ChatDisplayApp(), run_before=setup)
@@ -217,6 +229,7 @@ class TestChatDisplaySnapshots:
                 "Read",
                 {"file_path": "/home/user/.config/app.toml"},
                 "key = value\nother = setting\n",
+                tool=_tool("Read"),
             )
             chat.assistant_text("I read your config. The `key` is set to `value`.")
 
@@ -242,6 +255,7 @@ class TestChatDisplaySnapshots:
                 "Read",
                 {"file_path": "/home/user/project/utils.py"},
                 "\n".join(f"line {i}" for i in range(1, 20)),
+                tool=_tool("Read"),
             )
             chat.write(Text(""))
             chat.write(Text.from_markup("  [bold]What kind of refactor would you like?[/bold]"))
@@ -260,6 +274,7 @@ class TestChatDisplaySnapshots:
                 "Read",
                 {"file_path": "/home/user/project/main.py"},
                 "\n".join(f"line {i}" for i in range(1, 15)),
+                tool=_tool("Read"),
             )
             chat.assistant_text("I found the issue. Let me fix it.")
             chat.write(Text(""))
@@ -269,8 +284,238 @@ class TestChatDisplaySnapshots:
                 "Edit",
                 {"file_path": "/home/user/project/main.py"},
                 "Fixed off-by-one error on line 12",
+                tool=_tool("Edit"),
             )
             chat.assistant_text("Done! Fixed the off-by-one error on line 12.")
+
+        assert snap_compare(ChatDisplayApp(), terminal_size=(100, 30), run_before=setup)
+
+    # ── Web tools ────────────────────────────────────────────────────────
+
+    def test_tool_summary_web_search(self, snap_compare):
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.tool_summary(
+                "WebSearch",
+                {"query": "python asyncio best practices"},
+                "1. Real Python — Async IO in Python\n2. Official docs — asyncio",
+                tool=_tool("WebSearch"),
+            )
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    def test_tool_summary_web_fetch(self, snap_compare):
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.tool_summary(
+                "WebFetch",
+                {"url": "https://docs.python.org/3/library/asyncio.html"},
+                "<!DOCTYPE html>...",
+                tool=_tool("WebFetch"),
+            )
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    # ── Task tools ───────────────────────────────────────────────────────
+
+    def test_tool_summary_task_create(self, snap_compare):
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.tool_summary(
+                "TaskCreate",
+                {"subject": "Implement caching layer"},
+                "Task #1 created successfully: Implement caching layer",
+                tool=_tool("TaskCreate"),
+            )
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    def test_tool_summary_task_update(self, snap_compare):
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.tool_summary(
+                "TaskUpdate",
+                {"taskId": "1", "status": "completed"},
+                "Updated task #1 status",
+                tool=_tool("TaskUpdate"),
+            )
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    def test_tool_summary_task_list(self, snap_compare):
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.tool_summary(
+                "TaskList",
+                {},
+                "#1. [completed] Implement caching\n#2. [in_progress] Write tests",
+                tool=_tool("TaskList"),
+            )
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    # ── Skill tool ───────────────────────────────────────────────────────
+
+    def test_tool_summary_skill(self, snap_compare):
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.tool_summary(
+                "Skill",
+                {"skill": "review-pr", "args": "42"},
+                "Skill 'review-pr' activated.",
+                tool=_tool("Skill"),
+            )
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    # ── Agent results ────────────────────────────────────────────────────
+
+    def test_agent_result_sync(self, snap_compare):
+        """Completed synchronous agent."""
+
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.add_tool_result(
+                "Agent", {"prompt": "Find all TODOs"},
+                "Agent 'explore' completed (5 tool uses, 12.3k tokens, 8.2s).\n\nFound 3 TODOs.",
+                metadata={
+                    "agent_type": "sync_complete",
+                    "agent_name": "explore",
+                    "description": "Find TODOs",
+                    "tool_uses": 5,
+                    "total_tokens": 12300,
+                    "duration_seconds": 8.2,
+                    "model": "haiku",
+                    "text": "Found 3 TODOs in the codebase:\n- src/main.py:42\n- src/utils.py:18",
+                },
+            )
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    def test_agent_result_async_launch(self, snap_compare):
+        """Background agent launched."""
+
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.add_tool_result(
+                "Agent", {"prompt": "Run verification"},
+                "Background agent 'verify' launched.",
+                metadata={
+                    "agent_type": "async_launch",
+                    "agent_name": "verify",
+                    "agent_id": "agent-a1b2c3d4",
+                    "description": "Verify implementation",
+                },
+            )
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    # ── Read batching ────────────────────────────────────────────────────
+
+    def test_read_batching_single(self, snap_compare):
+        """Single read via add_tool_result shows file name inline."""
+
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.add_tool_result(
+                "Read",
+                {"file_path": "/home/user/project/config.toml"},
+                "key = value\nother = setting",
+            )
+            chat.flush_reads()
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    def test_read_batching_multiple(self, snap_compare):
+        """Multiple consecutive reads show a batched counter."""
+
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.add_tool_result(
+                "Read",
+                {"file_path": "/home/user/src/main.py"},
+                "\n".join(f"line {i}" for i in range(1, 50)),
+            )
+            chat.add_tool_result(
+                "Read",
+                {"file_path": "/home/user/src/utils.py"},
+                "\n".join(f"line {i}" for i in range(1, 30)),
+            )
+            chat.add_tool_result(
+                "Read",
+                {"file_path": "/home/user/src/config.py"},
+                "\n".join(f"line {i}" for i in range(1, 10)),
+            )
+            chat.flush_reads()
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    # ── Edge cases ───────────────────────────────────────────────────────
+
+    def test_tool_summary_bash_empty_output(self, snap_compare):
+        """Bash with empty output."""
+
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.tool_summary("Bash", {"command": "mkdir -p /tmp/test"}, "", tool=_tool("Bash"))
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    def test_tool_summary_edit_error(self, snap_compare):
+        """Edit that failed."""
+
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.tool_summary(
+                "Edit",
+                {"file_path": "/home/user/project/missing.py"},
+                "Error: File not found",
+                is_error=True,
+                tool=_tool("Edit"),
+            )
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    def test_tool_summary_unknown_tool(self, snap_compare):
+        """Unknown tool falls back to default rendering."""
+
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.tool_summary("CustomTool", {"arg": "value"}, "Some result")
+
+        assert snap_compare(ChatDisplayApp(), run_before=setup)
+
+    # ── Multi-tool conversation ──────────────────────────────────────────
+
+    def test_conversation_with_multiple_tools(self, snap_compare):
+        """Conversation using search, edit, and bash tools."""
+
+        async def setup(pilot: Pilot) -> None:
+            chat = pilot.app.query_one("#chat", ChatDisplay)
+            chat.user_message("Find and fix the TODO in utils.py")
+            chat.tool_summary(
+                "Grep", {}, "src/utils.py:42: # TODO: handle edge case",
+                tool=_tool("Grep"),
+            )
+            chat.tool_summary(
+                "Read",
+                {"file_path": "/home/user/src/utils.py"},
+                "\n".join(f"line {i}" for i in range(1, 60)),
+                tool=_tool("Read"),
+            )
+            chat.tool_summary(
+                "Edit",
+                {"file_path": "/home/user/src/utils.py"},
+                "Added edge case handling on line 42",
+                tool=_tool("Edit"),
+            )
+            chat.tool_summary(
+                "Bash",
+                {"command": "uv run pytest tests/ -v"},
+                "collected 12 items\n\n12 passed in 1.2s",
+                tool=_tool("Bash"),
+            )
+            chat.assistant_text("Fixed the TODO and all tests pass.")
 
         assert snap_compare(ChatDisplayApp(), terminal_size=(100, 30), run_before=setup)
 

@@ -29,7 +29,7 @@ class FileWriteTool(Tool):
         short = path.rsplit("/", 1)[-1] if "/" in path else path
         content = tool_input.get("content", "")
         n = content.count("\n") + 1
-        return ToolSummary(label=f"Write({short})", detail=f"{n} lines")
+        return ToolSummary(name="Write", context=short, detail=f"{n} lines")
 
     async def call(self, tool_input: FileWriteInput, context: ToolUseContext) -> ToolResult:
         file_path = resolve_file_path(tool_input.file_path, context.cwd)

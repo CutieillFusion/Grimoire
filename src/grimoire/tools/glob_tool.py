@@ -36,7 +36,7 @@ class GlobTool(Tool):
     def format_summary(self, tool_input: dict[str, Any], result: str, is_error: bool) -> ToolSummary:
         lines = result.strip().split("\n") if result else []
         first = lines[0] if lines else "Glob search"
-        return ToolSummary(label="Glob", detail=first)
+        return ToolSummary(name="Glob", detail=first)
 
     async def call(self, tool_input: GlobInput, context: ToolUseContext) -> ToolResult:
         if tool_input.path:

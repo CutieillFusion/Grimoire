@@ -37,7 +37,7 @@ class WebFetchTool(Tool):
             domain = url.split("/")[2][:40]
         except (IndexError, AttributeError):
             domain = url[:40]
-        return ToolSummary(label=f"WebFetch({domain})")
+        return ToolSummary(name="WebFetch", context=domain)
 
     async def call(self, tool_input: WebFetchInput, context: ToolUseContext) -> ToolResult:
         url = tool_input.url.strip()
